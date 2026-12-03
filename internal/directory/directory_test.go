@@ -2,6 +2,7 @@ package directory
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"slices"
@@ -377,5 +378,116 @@ func TestUserPasswordsAreKeptAsHashes(t *testing.T) {
 	}
 	if err := s.SetUserPassword(g.ID, "x"); err == nil {
 		t.Error("a group was given a password")
+	}
+}
+
+func TestPropsReadBackUnchangedAcrossARestart(t *testing.T) {
+	dir := t.TempDir()
+	log, s := open(t, dir)
+	web := json.RawMessage(`{"redirectUris":["https://app.example.test/callback"]}`)
+	app := mk(t, s, Object{Kind: KindApplication, DisplayName: "app",
+		Props: map[string]json.RawMessage{"web": web, "notes": json.RawMessage(`null`)}})
+	if !bytes.Equal(app.Props["web"], web) {
+		t.Fatalf("created props = %s", app.Props["web"])
+	}
+	app.Props["web"] = json.RawMessage(`"changed by the caller"`) // a copy: the store must not see this
+	if _, err := s.Update(app.ID, func(o *Object) error {
+		o.Props["notes"] = json.RawMessage(`"kept"`)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	_, s = open(t, dir)
+	got, ok := s.Get(app.ID)
+	if !ok || !bytes.Equal(got.Props["web"], web) || string(got.Props["notes"]) != `"kept"` {
+		t.Errorf("props after a restart = %s, want web as created and notes as updated", got.Props)
+	}
+}
+
+func TestOwnersAreKeptAndLeaveWithTheirObject(t *testing.T) {
+	dir := t.TempDir()
+	log, s := open(t, dir)
+	user := mk(t, s, Object{Kind: KindUser, DisplayName: "u", UserPrincipalName: "u@armite.local"})
+	app := mk(t, s, Object{Kind: KindApplication, DisplayName: "app"})
+	sp := mk(t, s, Object{Kind: KindServicePrincipal, DisplayName: "app", AppID: app.AppID, AccountEnabled: true})
+	group := mk(t, s, Object{Kind: KindGroup, DisplayName: "g"})
+	for _, pair := range [][2]string{{app.ID, user.ID}, {app.ID, sp.ID}, {group.ID, strings.ToUpper(user.ID)}} {
+		if err := s.AddOwner(pair[0], pair[1]); err != nil {
+			t.Fatalf("AddOwner(%s, %s): %v", pair[0], pair[1], err)
+		}
+	}
+	if owners, ok := s.Owners(app.ID); !ok || !slices.Equal(ids(owners), []string{user.ID, sp.ID}) {
+		t.Errorf("owners of the application = %v, want the user then the service principal", ids(owners))
+	}
+	for _, tc := range []struct {
+		what      string
+		id, owner string
+		want      error
+	}{
+		{"an owner twice", app.ID, user.ID, ErrConflict},
+		{"a group as owner", app.ID, group.ID, ErrNotFound},
+		{"an application as owner", group.ID, app.ID, ErrNotFound},
+		{"an owner for a user", user.ID, sp.ID, ErrNotFound},
+		{"an unknown owner", app.ID, "00000000-0000-0000-0000-000000000000", ErrNotFound},
+	} {
+		if err := s.AddOwner(tc.id, tc.owner); !errors.Is(err, tc.want) {
+			t.Errorf("AddOwner, %s: %v, want %v", tc.what, err, tc.want)
+		}
+	}
+	if err := s.RemoveOwner(group.ID, sp.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("RemoveOwner of a non-owner: %v, want ErrNotFound", err)
+	}
+	if err := s.RemoveOwner(app.ID, sp.ID); err != nil {
+		t.Fatal(err)
+	}
+	// A deleted owner leaves every list that named it, across a restart too.
+	if err := s.Delete(user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, s = open(t, dir)
+	for _, id := range []string{app.ID, group.ID} {
+		if owners, ok := s.Owners(id); !ok || len(owners) != 0 {
+			t.Errorf("owners of %s after its owner was deleted = %v, want none", id, ids(owners))
+		}
+	}
+	if _, ok := s.Owners("00000000-0000-0000-0000-000000000000"); ok {
+		t.Error("Owners of nothing must say so")
+	}
+}
+
+func TestCreateTakesMembersAndOwnersThatExist(t *testing.T) {
+	_, s := open(t, t.TempDir())
+	user := mk(t, s, Object{Kind: KindUser, DisplayName: "u", UserPrincipalName: "u@armite.local"})
+	inner := mk(t, s, Object{Kind: KindGroup, DisplayName: "inner"})
+	g, err := s.Create(Object{Kind: KindGroup, DisplayName: "g",
+		Members: []string{strings.ToUpper(user.ID), inner.ID, user.ID}, Owners: []string{user.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(g.Members, []string{user.ID, inner.ID}) || !slices.Equal(g.Owners, []string{user.ID}) {
+		t.Errorf("created group: members %v owners %v, want each once, spelled as the objects are", g.Members, g.Owners)
+	}
+	if got := s.TransitiveGroupIDs(user.ID); !sameSet(got, g.ID) {
+		t.Errorf("a member named at creation is a member: groups of the user = %v", got)
+	}
+	for what, o := range map[string]Object{
+		"a member that does not exist": {Kind: KindGroup, DisplayName: "x", Members: []string{"00000000-0000-0000-0000-000000000000"}},
+		"a group as an owner":          {Kind: KindGroup, DisplayName: "x", Owners: []string{inner.ID}},
+	} {
+		if _, err := s.Create(o); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Create with %s: %v, want ErrNotFound", what, err)
+		}
+	}
+	// Only groups have members, and users have no owners: both are dropped.
+	app := mk(t, s, Object{Kind: KindApplication, DisplayName: "app", Members: []string{user.ID}})
+	if len(app.Members) != 0 {
+		t.Errorf("an application kept members: %v", app.Members)
 	}
 }
