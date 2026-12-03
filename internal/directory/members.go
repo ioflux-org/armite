@@ -125,15 +125,18 @@ func (s *Store) TransitiveGroupIDs(principalID string) []string {
 }
 
 // dropMembersLocked takes deleted objects (lowercase ids) out of every
-// group that listed them, journaling each group it changes.
+// member and owner list that named them, journaling each object it
+// changes.
 func (s *Store) dropMembersLocked(gone []string) error {
-	for _, g := range s.byID {
-		if g.Kind != KindGroup || !slices.ContainsFunc(gone, func(id string) bool { return hasMember(g, id) }) {
+	isGone := func(id string) bool { return slices.Contains(gone, key(id)) }
+	for _, o := range s.byID {
+		if !slices.ContainsFunc(o.Members, isGone) && !slices.ContainsFunc(o.Owners, isGone) {
 			continue
 		}
-		g = g.clone()
-		g.Members = slices.DeleteFunc(g.Members, func(m string) bool { return slices.Contains(gone, key(m)) })
-		if err := s.commitLocked(g); err != nil {
+		o = o.clone()
+		o.Members = slices.DeleteFunc(o.Members, isGone)
+		o.Owners = slices.DeleteFunc(o.Owners, isGone)
+		if err := s.commitLocked(o); err != nil {
 			return err
 		}
 	}
