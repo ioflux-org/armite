@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,6 +71,15 @@ type Object struct {
 	MailEnabled     bool     `json:"mailEnabled"`
 	SecurityEnabled bool     `json:"securityEnabled"`
 	Members         []string `json:"members,omitempty"` // object ids, in the order added
+	// application, servicePrincipal and group: who may manage the object
+	Owners []string `json:"owners,omitempty"` // object ids of users and service principals
+
+	// Props is every property a client set that Armite does not act on,
+	// exactly as it arrived, so that it reads back unchanged: an
+	// application's web and api settings, a user's job title. Graph has
+	// hundreds of these; Terraform sets dozens and compares what it
+	// reads with what it wrote.
+	Props map[string]json.RawMessage `json:"props,omitempty"`
 
 	Passwords []Password `json:"passwordCredentials,omitempty"`
 
@@ -124,7 +134,9 @@ func key(id string) string { return strings.ToLower(id) }
 
 func (o Object) clone() Object {
 	o.Members = slices.Clone(o.Members)
+	o.Owners = slices.Clone(o.Owners)
 	o.Passwords = slices.Clone(o.Passwords)
+	o.Props = maps.Clone(o.Props) // the values are never changed in place
 	return o
 }
 
@@ -191,13 +203,27 @@ func (s *Store) Create(o Object) (Object, error) {
 	}
 	o.ID = newID()
 	o.Created = time.Now().UTC().Truncate(time.Second)
-	o.Members, o.Passwords, o.Seeded = nil, nil, false
+	o.Passwords, o.Seeded = nil, false
 	if o.Kind != KindUser {
 		o.PasswordHash = ""
+	}
+	if o.Kind != KindGroup {
+		o.Members = nil
+	}
+	if o.Kind == KindUser {
+		o.Owners = nil
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Members and owners named at creation must exist, like those added later.
+	var err error
+	if o.Members, err = s.refsLocked(o.Members, isPrincipal); err != nil {
+		return Object{}, err
+	}
+	if o.Owners, err = s.refsLocked(o.Owners, canOwn); err != nil {
+		return Object{}, err
+	}
 	switch o.Kind {
 	case KindApplication:
 		if o.AppID == "" {
