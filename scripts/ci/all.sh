@@ -21,5 +21,7 @@ status=1
 ./scripts/ci/node-smoke.sh
 ./scripts/ci/server.sh reset
 ./scripts/ci/terraform-smoke.sh
+./scripts/ci/server.sh reset
+./scripts/ci/terraform-entra-smoke.sh
 status=0
 echo "=== all green"

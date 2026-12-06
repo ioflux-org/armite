@@ -41,7 +41,7 @@ and in CI instead of in production.
 | RBAC                    | All 934 built-in roles; Actions, NotActions, DataActions, NotDataActions with Azure's glob semantics; assignments at any scope; deny by default |
 | ARM                     | Subscriptions, tenants, resource groups, generic resource listing, the resource-provider catalogue, cloud discovery (`/metadata/endpoints`)     |
 | Microsoft.Authorization | Role definitions (read), role assignments (create, read, list, delete)                                                                          |
-| Directory               | A Microsoft Graph subset: applications, service principals and their secrets, users, groups and nested membership, created at runtime           |
+| Directory               | A Microsoft Graph subset for az and Terraform: applications, service principals and secrets, users, groups, nested membership, owners           |
 | Microsoft.KeyVault      | Vaults (management plane); secrets with versions, soft delete, recover and purge (data plane, one hostname per vault, challenge authentication) |
 | Microsoft.Storage       | Storage accounts, keys and containers; a blob data plane with RBAC on every call, served by Azurite behind it; key, SAS and user delegation SAS |
 | Persistence             | Everything created through the API survives restarts and crashes: an encrypted journal in your data directory, no database to run               |
@@ -49,7 +49,7 @@ and in CI instead of in production.
 
 Verified end to end with `az` 2.89, `@azure/identity`,
 `@azure/keyvault-secrets` and `@azure/storage-blob`, `azure-identity` for
-Python, Terraform 1.16 with the unmodified azurerm provider, and curl —
+Python, Terraform 1.16 with the unmodified azurerm and azuread providers, and curl —
 and on every push, by CI (`scripts/ci/`, the same scripts run locally
 with `./scripts/ci/all.sh`).
 
@@ -136,8 +136,9 @@ elsewhere. The complete list is in
   `az config set core.instance_discovery=false`); the authority is not
   in Microsoft's instance metadata.
 - Microsoft Graph is a subset: applications, service principals, users
-  and groups, as `az ad` uses them. Users cannot sign in yet, so
-  `az login` is `--service-principal` or `--identity`.
+  and groups, as `az ad` and Terraform's azuread provider use them.
+  Users cannot sign in yet, so `az login` is `--service-principal` or
+  `--identity`.
 - Roles reach a principal directly or through its groups, nested ones
   included; there are no ABAC conditions and no deny assignments.
 - Key Vault soft delete is the minimum the SDKs' pollers need; vaults

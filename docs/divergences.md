@@ -9,8 +9,9 @@ limitation_ (unverified against a live subscription), _invention_
 ## Environment
 
 - **Hostnames and port.** `management.localhost:8443`,
-  `login.localhost:8443` and `{vault}.vault.localhost:8443` instead of
-  Microsoft's hosts on 443. Every client needs endpoint configuration;
+  `login.localhost:8443`, `graph.localhost:8443` and
+  `{vault}.vault.localhost:8443` instead of Microsoft's hosts on 443.
+  Every client needs endpoint configuration;
   `*.vault.localhost` resolves under systemd-resolved but needs a hosts
   entry per vault on WSL2, macOS and Windows. _environment_
 - **Private CA.** Clients trust `~/.armite/ca.pem` explicitly. _environment_
@@ -21,7 +22,8 @@ limitation_ (unverified against a live subscription), _invention_
   `AZURE_POD_IDENTITY_AUTHORITY_HOST`, not the link-local
   `169.254.169.254`. _environment_
 - **One process, fixed world.** One tenant, one subscription, two
-  principals. State persists across restarts in a local, encrypted
+  built-in principals; more are created through Microsoft Graph. State
+  persists across restarts in a local, encrypted
   journal (see [persistence.md](persistence.md)), not in a database:
   one server per state directory. _simplification_
 - **Key files on Windows** carry the profile folder's inherited ACL;
@@ -69,9 +71,19 @@ limitation_ (unverified against a live subscription), _invention_
 - **Any domain in a userPrincipalName, any password.** No verified
   domains and no password policy; a user's password is stored as a
   PBKDF2 hash that nothing reads yet. _simplification_
-- **Not served:** group owners, `memberOf`, dynamic and Microsoft 365
-  groups, user properties beyond the names (`givenName`, `mail`, …).
-  _deferred_
+- **Properties Armite does not act on are kept as written, and not
+  checked.** An application's `web` settings or a user's `jobTitle`
+  read back exactly as sent, which Terraform needs; a value Graph would
+  refuse is accepted. _simplification_
+- **Owners are recorded, not consulted**, and nobody becomes an owner
+  without being named: Graph makes the creator an owner in some flows.
+  _simplification_
+- **The `beta` endpoint answers as `v1.0` does.** _simplification_
+- **Certificates are refused** (501 on `keyCredentials`); client
+  secrets are the only credential. _deferred_
+- **Not served:** app role assignments, OAuth2 permission grants,
+  Microsoft Graph's own service principal, dynamic membership, and
+  everything outside the directory. _deferred_
 - **No Graph permissions model.** Any principal with a token for the
   Graph audience may read and change the directory; Azure requires
   application permissions (Application.ReadWrite.All and friends).
@@ -94,8 +106,9 @@ limitation_ (unverified against a live subscription), _invention_
 - **One tenant, no guests, no app roles, no OAuth2 permission grants.**
   _deferred_
 - **OData subset:** `$filter` with `eq`, `and`, `startswith()`,
-  `/any(c:c eq)`; no `$select`, `$search`, `$count`, `$top`, `$orderby`
-  — what az sends; Terraform's needs are measured next. _simplification_
+  `/any(c:c eq)`. `$select` is ignored, so an object always comes back
+  whole; `$search`, `$count`, `$top` and `$orderby` are not applied.
+  This is what az and Terraform's azuread provider send. _simplification_
 
 ## RBAC
 
@@ -141,8 +154,8 @@ limitation_ (unverified against a live subscription), _invention_
 - The generic resource listing supports `$filter=resourceType eq '…'`
   and `name eq '…'`; `$expand` and `$top` are ignored. _simplification_
 - The endpoints document carries what az and Terraform read; real ARM's
-  has about thirty keys. `microsoftGraphResourceId` points at the ARM
-  host so az can build its Graph client. _simplification_
+  has about thirty keys. `microsoftGraphResourceId` is Armite's Graph
+  host. _simplification_
 - Not modelled at all: Azure Policy, activity log, resource locks,
   quotas and throttling, ETags. _deferred_
 - Error codes are faithful in shape everywhere; exact codes and messages

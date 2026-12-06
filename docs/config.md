@@ -109,7 +109,9 @@ seed naming an unknown principal is refused at boot.
 ## Adding a principal
 
 Two ways, as in Azure: create one at runtime through Microsoft Graph, or
-declare it in the configuration file so it is there at every boot.
+declare it in the configuration file so it is there at every boot. What
+the directory serves, with az and with Terraform, is on its own page:
+[Directory](./directory.md).
 
 ### At runtime, with az
 

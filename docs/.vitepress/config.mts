@@ -71,6 +71,7 @@ export default defineConfig({
         text: 'Reference',
         items: [
           { text: 'Configuration', link: '/config' },
+          { text: 'Directory', link: '/directory' },
           { text: 'Storage accounts and blobs', link: '/storage' },
           { text: 'Data persistence', link: '/persistence' },
           { text: 'Where Armite differs from Azure', link: '/divergences' },
