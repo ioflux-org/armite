@@ -104,6 +104,10 @@ jobs:
         run: ./scripts/ci/server.sh reset
       - name: Terraform
         run: ./scripts/ci/terraform-smoke.sh
+      - name: Fresh state, same CA
+        run: ./scripts/ci/server.sh reset
+      - name: Terraform, identities
+        run: ./scripts/ci/terraform-entra-smoke.sh
       - name: Stop the server
         if: always()
         run: ./scripts/ci/server.sh stop

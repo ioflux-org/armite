@@ -124,6 +124,10 @@ A complete example with the 403 demo is in `examples/terraform`.
 Creating a public vault waits about two minutes for the provider's
 availability poll; `public_network_access_enabled = false` skips it.
 
+The azuread provider takes the same `metadata_host`, `tenant_id`,
+`client_id` and `client_secret`; see [Directory](./directory.md) and
+`examples/terraform-entra`.
+
 ## Docker
 
 The image binds all interfaces and publishes on 127.0.0.1; the CA comes
