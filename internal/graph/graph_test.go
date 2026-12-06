@@ -457,3 +457,198 @@ func TestGroupsAndTheirMembers(t *testing.T) {
 		t.Errorf("members of a deleted group: %d", code)
 	}
 }
+
+// What Terraform's azuread provider sends for an application, trimmed:
+// properties Armite does not act on must read back as they were
+// written, or every plan after the apply wants to change them again.
+func TestUninterpretedPropertiesReadBackUnchanged(t *testing.T) {
+	p, cfg, tok := newPlane(t)
+	owner := cfg.Clients[0].ObjectID
+	code, app := call(t, p, "POST", "/v1.0/applications", tok, `{"@odata.type":"#microsoft.graph.application",`+
+		`"displayName":"tf-app","description":null,"notes":"made by terraform","tags":["demo"],`+
+		`"api":{"requestedAccessTokenVersion":2},"web":{"redirectUris":["https://app.example.test/callback"]},`+
+		`"signInAudience":"AzureADMultipleOrgs",`+
+		`"owners@odata.bind":["`+cfg.GraphBaseURL()+`/v1.0/directoryObjects/`+owner+`"]}`)
+	id, _ := app["id"].(string)
+	if code != 201 || id == "" {
+		t.Fatalf("create: %d %v", code, app)
+	}
+	check := func(what string, o map[string]any) {
+		t.Helper()
+		web, _ := o["web"].(map[string]any)
+		api, _ := o["api"].(map[string]any)
+		if o["notes"] != "made by terraform" || len(web["redirectUris"].([]any)) != 1 || api["requestedAccessTokenVersion"] != float64(2) ||
+			o["signInAudience"] != "AzureADMultipleOrgs" || o["displayName"] != "tf-app" {
+			t.Errorf("%s: properties did not come back as written: %v", what, o)
+		}
+		if _, has := o["description"]; !has || o["description"] != nil {
+			t.Errorf("%s: a property written as null must read back as null: %v", what, o["description"])
+		}
+		for _, annotation := range []string{"@odata.type", "owners@odata.bind"} {
+			if _, kept := o[annotation]; kept {
+				t.Errorf("%s: the annotation %s was kept as a property", what, annotation)
+			}
+		}
+	}
+	check("the create response", app)
+	_, got := call(t, p, "GET", "/v1.0/applications/"+id, tok, "")
+	check("a later read", got)
+
+	// PATCH replaces the properties it names, kept or not, and nothing else.
+	if code, out := call(t, p, "PATCH", "/v1.0/applications/"+id, tok,
+		`{"@odata.type":"#microsoft.graph.application","displayName":"renamed","notes":null,"web":{"redirectUris":[]}}`); code != 204 {
+		t.Fatalf("patch: %d %v", code, out)
+	}
+	_, got = call(t, p, "GET", "/v1.0/applications/"+id, tok, "")
+	web, _ := got["web"].(map[string]any)
+	if got["displayName"] != "renamed" || got["notes"] != nil || len(web["redirectUris"].([]any)) != 0 || len(got["tags"].([]any)) != 1 {
+		t.Errorf("after the patch: %v", got)
+	}
+
+	// Graph's values for what nobody set, unless somebody did.
+	if _, plain := call(t, p, "POST", "/v1.0/applications", tok, `{"displayName":"plain"}`); plain["signInAudience"] != "AzureADMyOrg" {
+		t.Errorf("default signInAudience = %v", plain["signInAudience"])
+	}
+	_, user := call(t, p, "POST", "/v1.0/users", tok, `{"userPrincipalName":"bob@armite.local","displayName":"Bob",`+
+		`"mailNickname":"bob","accountEnabled":true,"passwordProfile":{"password":"P@ssw0rd!"},"jobTitle":"Engineer"}`)
+	if user["jobTitle"] != "Engineer" || user["userType"] != "Member" {
+		t.Errorf("user: jobTitle %v userType %v", user["jobTitle"], user["userType"])
+	}
+	if raw, _ := json.Marshal(user); strings.Contains(string(raw), "assw") {
+		t.Errorf("the password profile was kept as a property: %s", raw)
+	}
+	_, group := call(t, p, "POST", "/v1.0/groups", tok, `{"displayName":"m365","mailNickname":"m365",`+
+		`"mailEnabled":true,"securityEnabled":false,"groupTypes":["Unified"]}`)
+	if types, _ := group["groupTypes"].([]any); len(types) != 1 || types[0] != "Unified" {
+		t.Errorf("groupTypes = %v, want what was sent", group["groupTypes"])
+	}
+
+	// Certificates are refused, not dropped; az's empty list is fine.
+	if code, out := call(t, p, "POST", "/v1.0/applications", tok,
+		`{"displayName":"cert","keyCredentials":[{"type":"AsymmetricX509Cert"}]}`); code != 501 || errCode(out) != "NotImplemented" {
+		t.Errorf("an application with a certificate: %d %v", code, out)
+	}
+	if code, _ := call(t, p, "POST", "/v1.0/applications", tok, `{"displayName":"az","keyCredentials":[]}`); code != 201 {
+		t.Errorf("az's empty keyCredentials: %d", code)
+	}
+}
+
+// Owners: named at creation, listed, added and removed. Terraform names
+// the caller as owner of everything it creates and removes it again
+// when the configuration lists none.
+func TestOwners(t *testing.T) {
+	p, cfg, tok := newPlane(t)
+	caller := cfg.Clients[0].ObjectID
+	ref := func(id string) string {
+		return `{"@odata.id":"` + cfg.GraphBaseURL() + `/v1.0/directoryObjects/` + id + `"}`
+	}
+	bind := `"owners@odata.bind":["` + cfg.GraphBaseURL() + `/v1.0/directoryObjects/` + caller + `"]`
+	_, app := call(t, p, "POST", "/v1.0/applications", tok, `{"displayName":"owned",`+bind+`}`)
+	appID := app["id"].(string)
+	_, user := call(t, p, "POST", "/v1.0/users", tok, `{"userPrincipalName":"ada@armite.local","displayName":"Ada",`+
+		`"mailNickname":"ada","accountEnabled":true,"passwordProfile":{"password":"P@ssw0rd!"}}`)
+	userID := user["id"].(string)
+	code, group := call(t, p, "POST", "/v1.0/groups", tok, `{"displayName":"g","mailNickname":"g","mailEnabled":false,`+
+		`"securityEnabled":true,`+bind+`,"members@odata.bind":["`+cfg.GraphBaseURL()+`/v1.0/users/`+userID+`"]}`)
+	if code != 201 {
+		t.Fatalf("a group with an owner and a member named at creation: %d %v", code, group)
+	}
+	groupID := group["id"].(string)
+
+	_, owners := call(t, p, "GET", "/v1.0/applications/"+appID+"/owners", tok, "")
+	if !slices.Equal(values(t, owners), []string{caller}) ||
+		owners["value"].([]any)[0].(map[string]any)["@odata.type"] != "#microsoft.graph.servicePrincipal" {
+		t.Errorf("owners of the application = %v", owners)
+	}
+	if _, members := call(t, p, "GET", "/v1.0/groups/"+groupID+"/members", tok, ""); !slices.Equal(values(t, members), []string{userID}) {
+		t.Errorf("members named at creation = %v", values(t, members))
+	}
+
+	if code, _ := call(t, p, "POST", "/v1.0/applications/"+appID+"/owners/$ref", tok, ref(userID)); code != 204 {
+		t.Errorf("add an owner: %d", code)
+	}
+	if code, out := call(t, p, "POST", "/v1.0/applications/"+appID+"/owners/$ref", tok, ref(userID)); code != 400 ||
+		errCode(out) != "Request_BadRequest" {
+		t.Errorf("the same owner twice: %d %v", code, out)
+	}
+	if code, _ := call(t, p, "POST", "/v1.0/applications/"+appID+"/owners/$ref", tok, ref(groupID)); code != 404 {
+		t.Errorf("a group as an owner: %d", code)
+	}
+	if code, _ := call(t, p, "DELETE", "/v1.0/applications/"+appID+"/owners/"+caller+"/$ref", tok, ""); code != 204 {
+		t.Errorf("remove the initial owner: %d", code)
+	}
+	if code, out := call(t, p, "DELETE", "/v1.0/applications/"+appID+"/owners/"+caller+"/$ref", tok, ""); code != 404 ||
+		errCode(out) != "Request_ResourceNotFound" {
+		t.Errorf("remove it twice: %d %v", code, out)
+	}
+	if _, owners := call(t, p, "GET", "/v1.0/applications/"+appID+"/owners", tok, ""); !slices.Equal(values(t, owners), []string{userID}) {
+		t.Errorf("owners after the changes = %v, want the user", values(t, owners))
+	}
+	if code, out := call(t, p, "GET", "/v1.0/users/"+userID+"/owners", tok, ""); code != 400 || errCode(out) != "BadRequest" {
+		t.Errorf("owners of a user: %d %v", code, out)
+	}
+	if code, out := call(t, p, "POST", "/v1.0/applications", tok, `{"displayName":"x","owners@odata.bind":["`+
+		cfg.GraphBaseURL()+`/v1.0/directoryObjects/00000000-0000-0000-0000-000000000000"]}`); code != 400 || errCode(out) != "Request_BadRequest" {
+		t.Errorf("an owner that does not exist, at creation: %d %v", code, out)
+	}
+	// A deleted owner is nobody's owner.
+	if code, _ := call(t, p, "DELETE", "/v1.0/users/"+userID, tok, ""); code != 204 {
+		t.Fatalf("delete the user: %d", code)
+	}
+	if _, owners := call(t, p, "GET", "/v1.0/applications/"+appID+"/owners", tok, ""); len(values(t, owners)) != 0 {
+		t.Errorf("owners after the owner was deleted = %v", values(t, owners))
+	}
+}
+
+// Smaller things Terraform's provider relies on: the beta endpoint, the
+// groups a principal is in as objects, and asking a group about one member.
+func TestBetaMemberOfAndTheMemberFilter(t *testing.T) {
+	p, cfg, tok := newPlane(t)
+	sp := cfg.Clients[0].ObjectID
+	group := func(name string) string {
+		t.Helper()
+		code, g := call(t, p, "POST", "/beta/groups", tok,
+			`{"displayName":"`+name+`","mailNickname":"`+name+`","mailEnabled":false,"securityEnabled":true}`)
+		if code != 201 {
+			t.Fatalf("create a group through beta: %d %v", code, g)
+		}
+		return g["id"].(string)
+	}
+	outer, inner := group("outer"), group("inner")
+	for _, add := range [][2]string{{outer, inner}, {inner, sp}} {
+		if code, _ := call(t, p, "POST", "/beta/groups/"+add[0]+"/members/$ref", tok,
+			`{"@odata.id":"`+cfg.GraphBaseURL()+`/beta/directoryObjects/`+add[1]+`"}`); code != 204 {
+			t.Fatalf("add member through beta: %d", code)
+		}
+	}
+	if code, got := call(t, p, "GET", "/beta/groups/"+outer+"?$select=displayName", tok, ""); code != 200 || got["id"] != outer {
+		t.Errorf("read through beta with $select: %d %v", code, got)
+	}
+
+	_, of := call(t, p, "GET", "/v1.0/servicePrincipals/"+sp+"/memberOf", tok, "")
+	if !slices.Equal(values(t, of), []string{inner}) || of["value"].([]any)[0].(map[string]any)["@odata.type"] != "#microsoft.graph.group" {
+		t.Errorf("memberOf = %v, want inner as a group object", of)
+	}
+	_, of = call(t, p, "GET", "/v1.0/servicePrincipals/"+sp+"/transitiveMemberOf", tok, "")
+	if got := values(t, of); len(got) != 2 || !slices.Contains(got, outer) || !slices.Contains(got, inner) {
+		t.Errorf("transitiveMemberOf = %v, want inner and outer", got)
+	}
+	if _, of := call(t, p, "GET", "/beta/groups/"+outer+"/memberOf", tok, ""); len(values(t, of)) != 0 {
+		t.Errorf("memberOf of a group in no group = %v", values(t, of))
+	}
+	if code, out := call(t, p, "GET", "/v1.0/applications/"+sp+"/memberOf", tok, ""); code != 400 || errCode(out) != "BadRequest" {
+		t.Errorf("memberOf of an application: %d %v", code, out)
+	}
+
+	one := url.Values{"$filter": {"id eq '" + sp + "'"}}.Encode()
+	if _, m := call(t, p, "GET", "/v1.0/groups/"+inner+"/members?"+one, tok, ""); !slices.Equal(values(t, m), []string{sp}) {
+		t.Errorf("is it a member? = %v, want the one asked about", values(t, m))
+	}
+	if _, m := call(t, p, "GET", "/v1.0/groups/"+outer+"/members?"+one, tok, ""); len(values(t, m)) != 0 {
+		t.Errorf("a direct listing filtered for an indirect member = %v, want none", values(t, m))
+	}
+	if code, out := call(t, p, "GET", "/v1.0/groups/"+outer+"/members?"+url.Values{"$filter": {"id gt 'a'"}}.Encode(), tok, ""); code != 400 ||
+		errCode(out) != "Request_UnsupportedQuery" {
+		t.Errorf("a filter Armite does not understand: %d %v", code, out)
+	}
+}
