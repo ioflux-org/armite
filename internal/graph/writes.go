@@ -1,10 +1,12 @@
 package graph
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -23,6 +25,79 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	return true
+}
+
+// readBody reads a JSON object twice over: into v, for the properties
+// the handler acts on, and as its raw members, so everything else can
+// be kept exactly as it came. A missing body is an empty object.
+func readBody(w http.ResponseWriter, r *http.Request, v any) (map[string]json.RawMessage, bool) {
+	raw := make(map[string]json.RawMessage)
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err == nil && len(bytes.TrimSpace(data)) > 0 {
+		if err = json.Unmarshal(data, &raw); err == nil {
+			err = json.Unmarshal(data, v)
+		}
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Request_BadRequest",
+			"Unable to read JSON request payload: "+err.Error())
+		return nil, false
+	}
+	// Certificates are not served. Dropping them quietly would leave a
+	// client waiting for a credential that never appears.
+	if certs := bytes.TrimSpace(raw["keyCredentials"]); len(certs) > 0 && string(certs) != "[]" && string(certs) != "null" {
+		writeError(w, http.StatusNotImplemented, "NotImplemented",
+			"Certificate credentials (keyCredentials) are not supported; see https://armite.cloud/divergences.")
+		return nil, false
+	}
+	return raw, true
+}
+
+// interpreted reports whether Armite acts on a property of this kind
+// of object itself: sets it, computes it, or stores it in a field of
+// its own. Every other property is kept as it came (see extras).
+func interpreted(kind, name string) bool {
+	switch name {
+	case "id", "createdDateTime", "displayName", "passwordCredentials", "keyCredentials":
+		return true
+	case "appId", "servicePrincipalNames", "servicePrincipalType", "appDisplayName":
+		return kind == directory.KindApplication || kind == directory.KindServicePrincipal
+	case "accountEnabled":
+		return kind == directory.KindServicePrincipal || kind == directory.KindUser
+	case "userPrincipalName", "passwordProfile":
+		return kind == directory.KindUser
+	case "mailNickname":
+		return kind == directory.KindUser || kind == directory.KindGroup
+	case "description", "mailEnabled", "securityEnabled":
+		return kind == directory.KindGroup
+	}
+	return false
+}
+
+// extras picks the properties of a request body that Armite keeps
+// without acting on them, so that they read back unchanged: an
+// application's web and api blocks, a user's job title. OData
+// annotations (@odata.type, owners@odata.bind) are instructions, not
+// properties, and are never kept.
+func extras(kind string, raw map[string]json.RawMessage) map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage)
+	for name, value := range raw {
+		if !strings.Contains(name, "@") && !interpreted(kind, name) {
+			out[name] = value
+		}
+	}
+	return out
+}
+
+// lastSegments reduces references such as
+// "https://graph…/v1.0/directoryObjects/{id}" to their ids.
+func lastSegments(refs []string) []string {
+	ids := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		ref = strings.TrimRight(ref, "/")
+		ids = append(ids, ref[strings.LastIndexByte(ref, '/')+1:])
+	}
+	return ids
 }
 
 // target resolves {collection}/{key} to a directory object, or answers
@@ -81,14 +156,18 @@ func (p *Plane) serveCreate(w http.ResponseWriter, r *http.Request) {
 		PasswordProfile   struct {
 			Password string `json:"password"`
 		} `json:"passwordProfile"`
-		Description     string `json:"description"`
-		MailEnabled     *bool  `json:"mailEnabled"`
-		SecurityEnabled *bool  `json:"securityEnabled"`
+		Description     string   `json:"description"`
+		MailEnabled     *bool    `json:"mailEnabled"`
+		SecurityEnabled *bool    `json:"securityEnabled"`
+		Owners          []string `json:"owners@odata.bind"`
+		Members         []string `json:"members@odata.bind"`
 	}
-	if !decode(w, r, &body) {
+	raw, ok := readBody(w, r, &body)
+	if !ok {
 		return
 	}
-	o := directory.Object{Kind: kind, DisplayName: body.DisplayName, AccountEnabled: true}
+	o := directory.Object{Kind: kind, DisplayName: body.DisplayName, AccountEnabled: true,
+		Owners: lastSegments(body.Owners), Members: lastSegments(body.Members), Props: extras(kind, raw)}
 	if body.AccountEnabled != nil {
 		o.AccountEnabled = *body.AccountEnabled
 	}
@@ -142,6 +221,9 @@ func (p *Plane) serveCreate(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, directory.ErrConflict):
 		writeError(w, status, code, conflict)
+	case errors.Is(err, directory.ErrNotFound): // nothing is looked up at creation but the references
+		writeError(w, http.StatusBadRequest, "Request_BadRequest",
+			"An object named in owners@odata.bind or members@odata.bind does not exist or cannot have that role.")
 	case err != nil:
 		internalError(w, err)
 	default:
@@ -166,14 +248,20 @@ func (p *Plane) serveUpdate(w http.ResponseWriter, r *http.Request) {
 			Password string `json:"password"`
 		} `json:"passwordProfile"`
 	}
-	if !decode(w, r, &body) {
+	raw, ok := readBody(w, r, &body)
+	if !ok {
 		return
 	}
 	if body.DisplayName != nil && *body.DisplayName == "" {
 		writeError(w, http.StatusBadRequest, "Request_BadRequest", "The displayName cannot be empty.")
 		return
 	}
+	props := extras(o.Kind, raw)
 	_, err := p.dir.Update(o.ID, func(o *directory.Object) error {
+		if len(props) > 0 && o.Props == nil {
+			o.Props = make(map[string]json.RawMessage)
+		}
+		maps.Copy(o.Props, props) // a null is kept too: it is how a client clears a property
 		if body.DisplayName != nil {
 			o.DisplayName = *body.DisplayName
 		}

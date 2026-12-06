@@ -55,6 +55,11 @@ func New(cfg config.Config, dir *directory.Store, pub *rsa.PublicKey, now func()
 	p.mux.HandleFunc("DELETE /v1.0/groups/{key}/members/{member}/$ref", p.serveRemoveMember)
 	p.mux.HandleFunc("POST /v1.0/{collection}/{key}/checkMemberGroups", p.serveCheckMemberGroups)
 	p.mux.HandleFunc("POST /v1.0/{collection}/{key}/getMemberGroups", p.serveGetMemberGroups)
+	p.mux.HandleFunc("GET /v1.0/{collection}/{key}/memberOf", p.serveMemberOf)
+	p.mux.HandleFunc("GET /v1.0/{collection}/{key}/transitiveMemberOf", p.serveMemberOf)
+	p.mux.HandleFunc("GET /v1.0/{collection}/{key}/owners", p.serveOwners)
+	p.mux.HandleFunc("POST /v1.0/{collection}/{key}/owners/$ref", p.serveAddOwner)
+	p.mux.HandleFunc("DELETE /v1.0/{collection}/{key}/owners/{owner}/$ref", p.serveRemoveOwner)
 	p.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Request_ResourceNotFound",
 			"Resource not found for the segment '"+strings.Trim(r.URL.Path, "/")+"'.")
@@ -71,6 +76,12 @@ func (p *Plane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.cfg.LoginBaseURL()+"/"+p.cfg.TenantID+`"`)
 		writeError(w, http.StatusUnauthorized, "InvalidAuthenticationToken", fail.Message)
 		return
+	}
+	// The beta endpoint is served as v1.0: clients read a property or
+	// two there (Terraform does), and Armite keeps one directory.
+	if rest, ok := strings.CutPrefix(r.URL.Path, "/beta/"); ok {
+		r = r.Clone(r.Context())
+		r.URL.Path, r.URL.RawPath = "/v1.0/"+rest, ""
 	}
 	p.mux.ServeHTTP(w, r)
 }
@@ -145,17 +156,28 @@ func (p *Plane) serveMe(w http.ResponseWriter, r *http.Request) {
 		"/me request is only valid with delegated authentication flow.")
 }
 
-// wire is the object as Graph returns it: the common fields, the
-// kind's own, and credentials without their hashes.
+// wire is the object as Graph returns it: the properties Armite only
+// keeps, then the ones it owns over them, and credentials without
+// their hashes.
 func wire(o directory.Object) map[string]any {
-	m := map[string]any{"id": o.ID, "displayName": o.DisplayName,
-		"createdDateTime": o.Created.UTC().Format(time.RFC3339)}
+	m := make(map[string]any, len(o.Props)+8)
+	for name, value := range o.Props {
+		m[name] = value
+	}
+	// unless sets what Graph would report for a property nobody set.
+	unless := func(name string, value any) {
+		if _, set := m[name]; !set {
+			m[name] = value
+		}
+	}
+	m["id"], m["displayName"] = o.ID, o.DisplayName
+	m["createdDateTime"] = o.Created.UTC().Format(time.RFC3339)
 	switch o.Kind {
 	case directory.KindApplication:
 		m["appId"] = o.AppID
-		m["signInAudience"] = "AzureADMyOrg"
 		m["passwordCredentials"] = credentials(o.Passwords)
 		m["keyCredentials"] = []any{}
+		unless("signInAudience", "AzureADMyOrg")
 	case directory.KindServicePrincipal:
 		m["appId"] = o.AppID
 		m["appDisplayName"] = o.DisplayName
@@ -163,16 +185,17 @@ func wire(o directory.Object) map[string]any {
 		m["servicePrincipalType"] = o.ServicePrincipalType
 		m["servicePrincipalNames"] = []string{o.AppID}
 		m["passwordCredentials"] = credentials(o.Passwords)
+		m["keyCredentials"] = []any{}
 	case directory.KindUser:
 		m["userPrincipalName"] = o.UserPrincipalName
 		m["mailNickname"] = o.MailNickname
 		m["accountEnabled"] = o.AccountEnabled
-		m["userType"] = "Member"
+		unless("userType", "Member")
 	case directory.KindGroup:
 		m["mailNickname"] = o.MailNickname
 		m["mailEnabled"] = o.MailEnabled
 		m["securityEnabled"] = o.SecurityEnabled
-		m["groupTypes"] = []any{}
+		unless("groupTypes", []any{})
 		m["description"] = nil // Graph's null for "not set"
 		if o.Description != "" {
 			m["description"] = o.Description
