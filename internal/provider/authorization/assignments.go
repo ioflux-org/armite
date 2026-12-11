@@ -22,6 +22,8 @@ type assignmentRequest struct {
 		RoleDefinitionID string `json:"roleDefinitionId"`
 		PrincipalID      string `json:"principalId"`
 		PrincipalType    string `json:"principalType"`
+		Description      string `json:"description"`
+		Condition        string `json:"condition"`
 	} `json:"properties"`
 }
 
@@ -40,13 +42,18 @@ type assignmentProperties struct {
 	Scope            string    `json:"scope"`
 	CreatedOn        time.Time `json:"createdOn"`
 	UpdatedOn        time.Time `json:"updatedOn"`
+	// Pointers, so that "not set" is null on the wire, as ARM sends it.
+	Description      *string `json:"description"`
+	Condition        *string `json:"condition"`
+	ConditionVersion *string `json:"conditionVersion"`
 }
 
-// toAssignment maps a stored assignment to the wire. Assignments are
-// immutable, so updatedOn is createdOn; both are emitted in UTC, as real
-// ARM does, whatever clock stamped them.
+// toAssignment maps a stored assignment to the wire. Only the
+// description of an assignment can change, and that is not stamped, so
+// updatedOn is createdOn; both are emitted in UTC, as real ARM does,
+// whatever clock stamped them.
 func toAssignment(a rbac.RoleAssignment) assignment {
-	return assignment{
+	out := assignment{
 		ID:   a.ID,
 		Name: a.Name,
 		Type: "Microsoft.Authorization/roleAssignments",
@@ -59,6 +66,10 @@ func toAssignment(a rbac.RoleAssignment) assignment {
 			UpdatedOn:        a.CreatedOn.UTC(),
 		},
 	}
+	if a.Description != "" {
+		out.Properties.Description = &a.Description
+	}
+	return out
 }
 
 // serveAssignments handles the collection (GET with $filter) and one
@@ -93,10 +104,12 @@ func (p *Provider) serveAssignments(w http.ResponseWriter, r *http.Request, rt g
 	}
 }
 
-// putAssignment creates an assignment named by the client. Assignments
-// are immutable: a second PUT with the same name and properties is the
-// same assignment (201 again); with different properties it is refused.
-// The same grant under another name is ARM's 409.
+// putAssignment creates an assignment named by the client. Who, what
+// and where never change: a second PUT with the same name, principal,
+// role and scope is the same assignment (201 again, with its
+// description replaced if that differs); with a different principal,
+// role or scope it is refused. The same grant under another name is
+// ARM's 409.
 func (p *Provider) putAssignment(w http.ResponseWriter, r *http.Request, scope, name string) {
 	var body assignmentRequest
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
@@ -110,6 +123,15 @@ func (p *Provider) putAssignment(w http.ResponseWriter, r *http.Request, scope, 
 		azerr.WriteError(w, http.StatusBadRequest, azerr.CodeInvalidRequestContent,
 			"The request content was invalid: properties.roleDefinitionId and "+
 				"properties.principalId are required.")
+		return
+	}
+	// A condition narrows what an assignment grants. Armite does not
+	// evaluate conditions, and an assignment that ignored its own would
+	// grant more than Azure does: refuse it instead.
+	if strings.TrimSpace(props.Condition) != "" {
+		azerr.WriteError(w, http.StatusBadRequest, azerr.CodeRoleAssignmentConditionUnsupported,
+			"Armite does not evaluate role assignment conditions, and without its condition this "+
+				"assignment would grant more than it does in Azure. Remove the condition to create it.")
 		return
 	}
 	guid := strings.ToLower(lastSegment(props.RoleDefinitionID))
@@ -142,6 +164,7 @@ func (p *Provider) putAssignment(w http.ResponseWriter, r *http.Request, scope, 
 		RoleDefinitionID: guid,
 		Scope:            scope,
 		CreatedOn:        p.now().UTC(),
+		Description:      props.Description,
 	}
 	err := p.store.Add(a)
 	switch {
@@ -160,6 +183,13 @@ func (p *Provider) putAssignment(w http.ResponseWriter, r *http.Request, scope, 
 				"Role assignment '"+name+"' already exists with different properties; "+
 					"role assignments cannot be updated.")
 			return
+		}
+		// Who, what and where are fixed; the description is not.
+		if existing.Description != props.Description {
+			if derr := p.store.Describe(name, props.Description); derr != nil {
+				internalError(w, derr)
+				return
+			}
 		}
 	case errors.Is(err, rbac.ErrAssignmentExists):
 		azerr.WriteError(w, http.StatusConflict, azerr.CodeRoleAssignmentExists,

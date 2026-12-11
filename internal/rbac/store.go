@@ -100,6 +100,25 @@ func (s *AssignmentStore) Get(name string) (RoleAssignment, error) {
 	return a, nil
 }
 
+// Describe replaces the description of the assignment with the given
+// name: the one property that may change after creation.
+func (s *AssignmentStore) Describe(name, description string) error {
+	key := strings.ToLower(name)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.byName[key]
+	if !ok {
+		return ErrAssignmentNotFound
+	}
+	a.Description = description
+	s.byName[key] = a
+	value, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	return s.log.Append(state.Record{Store: storeName, Key: key, Value: value})
+}
+
 // Delete removes the assignment with the given name and returns it, so
 // the caller can echo what was revoked. A missing name is
 // ErrAssignmentNotFound; the caller decides whether that is a 204.
