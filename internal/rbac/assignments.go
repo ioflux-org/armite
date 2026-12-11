@@ -24,6 +24,8 @@ type RoleAssignment struct {
 	RoleDefinitionID string    `json:"roleDefinitionId"`
 	Scope            string    `json:"scope"`
 	CreatedOn        time.Time `json:"createdOn"`
+	// Description is free text for people; evaluation ignores it.
+	Description string `json:"description,omitempty"`
 }
 
 // assignmentID is the ARM resource ID of the assignment named name at

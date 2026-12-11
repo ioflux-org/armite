@@ -34,6 +34,7 @@ const (
 	CodeRoleAssignmentUpdateNotPermitted   = "RoleAssignmentUpdateNotPermitted"
 	CodePrincipalNotFound                  = "PrincipalNotFound"
 	CodeUnmatchedPrincipalType             = "UnmatchedPrincipalType"
+	CodeRoleAssignmentConditionUnsupported = "RoleAssignmentConditionNotSupported"
 	CodeVaultAlreadyExists                 = "VaultAlreadyExists"
 	CodeVaultNameNotValid                  = "VaultNameNotValid"
 )

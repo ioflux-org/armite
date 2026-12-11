@@ -117,8 +117,12 @@ limitation_ (unverified against a live subscription), _invention_
 - `principalType` comes from the directory and plays no part in
   evaluation: an assignment grants by object id, the principal's own or
   that of a group it is in. _simplification_
-- Not evaluated: ABAC conditions, deny assignments, PIM eligible
-  assignments, classic administrators. _deferred_
+- An assignment with a condition is refused (400
+  `RoleAssignmentConditionNotSupported`): Armite does not evaluate
+  conditions, and ignoring one would grant more than Azure does.
+  _deferred_
+- Not evaluated: deny assignments, PIM eligible assignments, classic
+  administrators. _deferred_
 - Custom role definitions cannot be created; the built-in set is
   returned at every scope. _deferred_
 - Assignment principals must exist in the directory, configured or

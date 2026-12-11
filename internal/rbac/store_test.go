@@ -271,3 +271,28 @@ func TestAssignmentsSurviveReplay(t *testing.T) {
 		t.Errorf("replayed assignments must count as taken: %v", err)
 	}
 }
+
+func TestDescribeChangesOnlyTheDescriptionAndSurvivesReplay(t *testing.T) {
+	dir := t.TempDir()
+	log, s := reopen(t, dir)
+	a := RoleAssignment{Name: "11111111-aaaa-4aaa-8aaa-111111111111", PrincipalID: testPrincipal,
+		RoleDefinitionID: readerID, Scope: "/subscriptions/abc", Description: "first"}
+	if err := s.Add(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Describe(strings.ToUpper(a.Name), "second"); err != nil {
+		t.Fatalf("Describe: %v", err)
+	}
+	if err := s.Describe("00000000-0000-4000-8000-000000000000", "x"); !errors.Is(err, ErrAssignmentNotFound) {
+		t.Errorf("Describe of an unknown assignment: %v, want ErrAssignmentNotFound", err)
+	}
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	_, s = reopen(t, dir)
+	got, err := s.Get(a.Name)
+	if err != nil || got.Description != "second" || got.PrincipalID != testPrincipal || got.RoleDefinitionID != readerID {
+		t.Errorf("after a restart = %+v (%v), want the same assignment described as second", got, err)
+	}
+}
