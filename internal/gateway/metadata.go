@@ -29,14 +29,16 @@ type authentication struct {
 }
 
 // endpointsFor builds the document from config. Trailing slashes follow
-// real ARM's document; clients normalize them. suffixes.keyVaultDns is
-// how az reaches a vault's data plane: it appends the suffix to the
-// vault name, so the suffix carries the port.
+// real ARM's document: resourceManager and microsoftGraphResourceId end
+// in one, loginEndpoint does not (clients append "/{tenant}/…" to it,
+// and with a slash here every token request starts with "//").
+// suffixes.keyVaultDns is how az reaches a vault's data plane: it
+// appends the suffix to the vault name, so the suffix carries the port.
 func endpointsFor(cfg config.Config) endpointsDocument {
 	return endpointsDocument{
 		Name: "Armite",
 		Authentication: authentication{
-			LoginEndpoint:    cfg.LoginBaseURL() + "/",
+			LoginEndpoint:    cfg.LoginBaseURL(),
 			Audiences:        []string{strings.TrimSuffix(cfg.ARMAudience, "/") + "/"},
 			Tenant:           "common",
 			IdentityProvider: "AAD",
