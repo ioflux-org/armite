@@ -45,7 +45,8 @@ func TestEndpointsDocuments(t *testing.T) {
 	if doc.Suffixes["storage"] != "core.localhost:8443" {
 		t.Errorf("suffixes.storage = %q, want core.localhost:8443", doc.Suffixes["storage"])
 	}
-	if doc.Authentication.LoginEndpoint != "https://login.localhost:8443/" {
+	// No trailing slash, as in Azure's own document: clients append the tenant.
+	if doc.Authentication.LoginEndpoint != "https://login.localhost:8443" {
 		t.Errorf("loginEndpoint = %q", doc.Authentication.LoginEndpoint)
 	}
 	aud := doc.Authentication.Audiences
