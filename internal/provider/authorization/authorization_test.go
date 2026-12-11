@@ -475,3 +475,55 @@ func TestAssignedToCountsGroups(t *testing.T) {
 		t.Errorf("assignedTo for a principal without groups: %d assignments, want 1", len(got))
 	}
 }
+
+// A description is kept, returned and may change; a condition is
+// refused, because an assignment that ignored its condition would
+// grant more than it does in Azure.
+func TestAssignmentDescriptionAndCondition(t *testing.T) {
+	p := newProvider(t)
+	body := func(extra string) string {
+		return `{"properties":{"roleDefinitionId":"` + sub + defsPath + config.ReaderRoleID +
+			`","principalId":"` + mi + `"` + extra + `}}`
+	}
+	described := func(rec *httptest.ResponseRecorder) any {
+		t.Helper()
+		var out struct {
+			Properties map[string]any `json:"properties"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("not an assignment: %s", rec.Body.String())
+		}
+		for _, name := range []string{"description", "condition", "conditionVersion"} {
+			if _, present := out.Properties[name]; !present {
+				t.Errorf("%s is missing; ARM sends null for a property nobody set: %s", name, rec.Body.String())
+			}
+		}
+		return out.Properties["description"]
+	}
+
+	rec := serve(t, p, http.MethodPut, rg+asgPath+nameA, "", body(`,"description":"the identity may read"`))
+	if rec.Code != http.StatusCreated || described(rec) != "the identity may read" {
+		t.Fatalf("create with a description: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := described(serve(t, p, http.MethodGet, rg+asgPath+nameA, "", "")); got != "the identity may read" {
+		t.Errorf("read back: description = %v", got)
+	}
+	// The same assignment again with other words: the description changes, nothing else.
+	rec = serve(t, p, http.MethodPut, rg+asgPath+nameA, "", body(`,"description":"read only"`))
+	if rec.Code != http.StatusCreated || described(rec) != "read only" {
+		t.Errorf("describe again: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = serve(t, p, http.MethodPut, rg+asgPath+nameA, "", body(""))
+	if rec.Code != http.StatusCreated || described(rec) != nil {
+		t.Errorf("a PUT without a description clears it: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = serve(t, p, http.MethodPut, sub+"/resourceGroups/other"+asgPath+nameB, "",
+		body(`,"condition":"@Resource[Microsoft.Storage/storageAccounts/blobServices/containers:name] StringEquals 'logs'","conditionVersion":"2.0"`))
+	if rec.Code != http.StatusBadRequest || code(rec) != azerr.CodeRoleAssignmentConditionUnsupported {
+		t.Errorf("an assignment with a condition: %d %s, want it refused", rec.Code, code(rec))
+	}
+	if rec := serve(t, p, http.MethodGet, sub+"/resourceGroups/other"+asgPath+nameB, "", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("the refused assignment exists: %d", rec.Code)
+	}
+}
