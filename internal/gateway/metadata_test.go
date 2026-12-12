@@ -45,7 +45,7 @@ func TestEndpointsDocuments(t *testing.T) {
 	if doc.Suffixes["storage"] != "core.localhost:8443" {
 		t.Errorf("suffixes.storage = %q, want core.localhost:8443", doc.Suffixes["storage"])
 	}
-	// No trailing slash, as in Azure's own document: clients append the tenant.
+	// No trailing slash, as in Azure's 2022-09-01 document: clients append the tenant.
 	if doc.Authentication.LoginEndpoint != "https://login.localhost:8443" {
 		t.Errorf("loginEndpoint = %q", doc.Authentication.LoginEndpoint)
 	}
@@ -66,6 +66,14 @@ func TestEndpointsDocuments(t *testing.T) {
 	rec = get("/metadata/endpoints?api-version=2019-05-01")
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), `[{`) {
 		t.Errorf("2019-05-01: status = %d body %s, want a list", rec.Code, rec.Body.String())
+	}
+
+	// Before 2022-09-01 Azure's documents end loginEndpoint with a slash.
+	for _, version := range []string{"2019-05-01", "2018-01-01"} {
+		body := get("/metadata/endpoints?api-version=" + version).Body.String()
+		if !strings.Contains(body, `"loginEndpoint":"https://login.localhost:8443/"`) {
+			t.Errorf("%s: loginEndpoint has lost its slash: %s", version, body)
+		}
 	}
 
 	rec = get("/metadata/endpoints")
