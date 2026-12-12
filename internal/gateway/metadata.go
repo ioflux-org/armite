@@ -29,11 +29,12 @@ type authentication struct {
 }
 
 // endpointsFor builds the document from config. Trailing slashes follow
-// real ARM's document: resourceManager and microsoftGraphResourceId end
-// in one, loginEndpoint does not (clients append "/{tenant}/…" to it,
-// and with a slash here every token request starts with "//").
-// suffixes.keyVaultDns is how az reaches a vault's data plane: it
-// appends the suffix to the vault name, so the suffix carries the port.
+// real ARM's 2022-09-01 document: resourceManager and
+// microsoftGraphResourceId end in one, loginEndpoint does not (clients
+// append "/{tenant}/…" to it, and with a slash here every token request
+// starts with "//"). suffixes.keyVaultDns is how az reaches a vault's
+// data plane: it appends the suffix to the vault name, so the suffix
+// carries the port.
 func endpointsFor(cfg config.Config) endpointsDocument {
 	return endpointsDocument{
 		Name: "Armite",
@@ -60,7 +61,9 @@ func endpointsFor(cfg config.Config) endpointsDocument {
 // is this cloud's document (az cloud register, Terraform); 2019-05-01 is
 // the same document in a list, the shape ARM_CLOUD_METADATA_URL expects.
 // Any other well-formed version gets the single document: Armite
-// keeps no version matrix here either.
+// keeps no version matrix here either. One property does follow the
+// version: before 2022-09-01 loginEndpoint ends in a slash, as it does
+// in Azure's own documents.
 func serveEndpoints(cfg config.Config) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -75,6 +78,10 @@ func serveEndpoints(cfg config.Config) http.Handler {
 			return
 		}
 		doc := endpointsFor(cfg)
+		// API versions are dates, so they compare as strings.
+		if version < "2022-09-01" {
+			doc.Authentication.LoginEndpoint += "/"
+		}
 		if version == "2019-05-01" {
 			WriteJSON(w, http.StatusOK, []endpointsDocument{doc})
 			return
