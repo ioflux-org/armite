@@ -225,7 +225,8 @@ jobs:
   # reports "skipped" under its own name and passes, but a skipped
   # matrix job reports once, as "smoke-os", so its per-OS names never
   # arrive and a rule requiring them waits forever. This job always
-  # runs and is red when anything it needs failed or was cancelled.
+  # runs and is green only when every job it needs succeeded or was
+  # skipped: any other outcome, known or not, is red.
   result:
     needs: [changes, gate, smoke, smoke-os, docker, docs]
     if: always()
@@ -236,4 +237,10 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "results: $RESULTS"
-          case " $RESULTS " in *" failure "*|*" cancelled "*) exit 1 ;; esac
+          [ -n "$RESULTS" ] || { echo "::error::no job reported a result"; exit 1; }
+          for result in $RESULTS; do
+            case "$result" in
+              success | skipped) ;;
+              *) echo "::error::a job ended as '$result'"; exit 1 ;;
+            esac
+          done
