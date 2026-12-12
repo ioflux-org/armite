@@ -290,7 +290,8 @@ func TestDescribeChangesOnlyTheDescriptionAndSurvivesReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, s = reopen(t, dir)
+	log, s = reopen(t, dir)
+	defer log.Close()
 	got, err := s.Get(a.Name)
 	if err != nil || got.Description != "second" || got.PrincipalID != testPrincipal || got.RoleDefinitionID != readerID {
 		t.Errorf("after a restart = %+v (%v), want the same assignment described as second", got, err)
