@@ -324,8 +324,10 @@ func TestTenants(t *testing.T) {
 	}
 	var list struct {
 		Value []struct {
-			ID       string `json:"id"`
-			TenantID string `json:"tenantId"`
+			ID            string   `json:"id"`
+			TenantID      string   `json:"tenantId"`
+			DefaultDomain string   `json:"defaultDomain"`
+			Domains       []string `json:"domains"`
 		} `json:"value"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
@@ -336,6 +338,10 @@ func TestTenants(t *testing.T) {
 	}
 	if got := list.Value[0]; got.TenantID != cfg.TenantID || got.ID != "/tenants/"+cfg.TenantID {
 		t.Errorf("tenant = %+v, want %s", got, cfg.TenantID)
+	}
+	if got := list.Value[0]; got.DefaultDomain != cfg.TenantDomain ||
+		len(got.Domains) != 1 || got.Domains[0] != cfg.TenantDomain {
+		t.Errorf("tenant = %+v, want the one domain %s", got, cfg.TenantDomain)
 	}
 	rec = serve(t, p, http.MethodGet, "/tenants/"+cfg.TenantID, "")
 	if rec.Code != http.StatusNotFound || code(rec) != azerr.CodeResourceNotFound {
