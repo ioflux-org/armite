@@ -83,6 +83,7 @@ func TestLoadEnvAfterFile(t *testing.T) {
 func TestValidateNamesEveryProblem(t *testing.T) {
 	bad := Default()
 	bad.TenantID = "not-a-guid"
+	bad.TenantDomain = "Armite"
 	bad.VaultHost = "vault.localhost:8443"
 	bad.LoginHost = bad.ARMHost
 	bad.Clients[0].Secret = ""
@@ -100,7 +101,7 @@ func TestValidateNamesEveryProblem(t *testing.T) {
 	for _, want := range []string{"tenant_id", "vault_host", "arm_host/login_host/vault_host",
 		"clients[0].secret", "role_assignments[2].principal_id", "role_assignments[2].role_definition_id",
 		"role_assignments[2].scope", "state.compact_after_mb", "state.key", "blob_host",
-		"azurite.upstream", "azurite.accounts[0].name", "azurite.accounts[0].key"} {
+		"azurite.upstream", "azurite.accounts[0].name", "azurite.accounts[0].key", "tenant_domain"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error must mention %s:\n%v", want, err)
 		}
@@ -123,6 +124,18 @@ func TestValidateNamesEveryProblem(t *testing.T) {
 	good.Log.Format = "xml"
 	if err := good.Validate(); err == nil || !strings.Contains(err.Error(), "log.format") {
 		t.Errorf("an unknown log format must be named: %v", err)
+	}
+	good = Default()
+	for _, domain := range []string{"", "localhost", "ada@armite.local", "armite.local.",
+		"-a.local", "a b.local", "Armite.Local"} {
+		good.TenantDomain = domain
+		if err := good.Validate(); err == nil || !strings.Contains(err.Error(), "tenant_domain") {
+			t.Errorf("tenant_domain %q must be refused: %v", domain, err)
+		}
+	}
+	good.TenantDomain = "contoso.onmicrosoft.com"
+	if err := good.Validate(); err != nil {
+		t.Errorf("a domain of three labels: %v", err)
 	}
 	same := Default()
 	same.BlobHost = "blob.localhost"
@@ -175,6 +188,7 @@ func TestTemplateIsCommentedAndLoadable(t *testing.T) {
 	text := string(out)
 	wants := []string{"# Armite configuration", "# Owner", "# Contributor", "role_assignments:",
 		"# Where resources, role assignments and secrets persist", "compact_after_mb: 8",
+		"tenant_domain: armite.local # the tenant's one domain",
 		"blob_host: blob.core.localhost", "# The blob store behind storage accounts", "mode: managed",
 		"# text: one line per message", "format: text"}
 	for _, want := range wants {
