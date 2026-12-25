@@ -35,11 +35,13 @@ type subscriptionPolicies struct {
 
 // tenant is the Tenants API resource (api-version 2022-12-01).
 type tenant struct {
-	ID             string `json:"id"`
-	TenantID       string `json:"tenantId"`
-	TenantCategory string `json:"tenantCategory"`
-	DisplayName    string `json:"displayName"`
-	TenantType     string `json:"tenantType"`
+	ID             string   `json:"id"`
+	TenantID       string   `json:"tenantId"`
+	TenantCategory string   `json:"tenantCategory"`
+	DisplayName    string   `json:"displayName"`
+	DefaultDomain  string   `json:"defaultDomain"`
+	Domains        []string `json:"domains"`
+	TenantType     string   `json:"tenantType"`
 }
 
 func (p *Provider) subscription() subscription {
@@ -65,6 +67,8 @@ func (p *Provider) tenant() tenant {
 		TenantID:       p.cfg.TenantID,
 		TenantCategory: "Home",
 		DisplayName:    p.cfg.TenantName,
+		DefaultDomain:  p.cfg.TenantDomain,
+		Domains:        []string{p.cfg.TenantDomain},
 		TenantType:     "AAD",
 	}
 }

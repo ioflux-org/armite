@@ -67,6 +67,7 @@ type Config struct {
 	DefaultResourceGroup string           `yaml:"default_resource_group"`
 	SubscriptionName     string           `yaml:"subscription_name"`
 	TenantName           string           `yaml:"tenant_name"`
+	TenantDomain         string           `yaml:"tenant_domain"`
 	ListenerAddr         string           `yaml:"listener_addr"`
 	ARMHost              string           `yaml:"arm_host"`
 	LoginHost            string           `yaml:"login_host"`
@@ -185,6 +186,7 @@ func Default() Config {
 		DefaultResourceGroup: "default-rg",
 		SubscriptionName:     "Armite Subscription",
 		TenantName:           "Armite",
+		TenantDomain:         "armite.local",
 		ListenerAddr:         "127.0.0.1:8443",
 		ARMHost:              "management.localhost",
 		LoginHost:            "login.localhost",

@@ -23,6 +23,11 @@ var (
 var guidPattern = regexp.MustCompile(
 	`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
+// domainPattern is a DNS name of two labels or more, in lower case:
+// what a tenant's domain looks like (contoso.onmicrosoft.com).
+var domainPattern = regexp.MustCompile(
+	`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+
 // storageNamePattern is Azure's rule for storage account names.
 var storageNamePattern = regexp.MustCompile(`^[a-z0-9]{3,24}$`)
 
@@ -83,6 +88,10 @@ func (c Config) Validate() error {
 		if k.v == "" {
 			fail(k.key, "must not be empty")
 		}
+	}
+	if !domainPattern.MatchString(c.TenantDomain) {
+		fail("tenant_domain", fmt.Sprintf(
+			"%q must be a domain name in lower case, like armite.local", c.TenantDomain))
 	}
 	addr("listener_addr", c.ListenerAddr)
 	addr("imds_addr", c.IMDSAddr)
@@ -266,6 +275,7 @@ func Template() ([]byte, error) {
 			"change and their defaults apply. A list you keep (clients, role_assignments)\n" +
 			"replaces the default list. Unknown keys stop the boot.\n\n" +
 			"The one tenant and subscription Armite serves.", ""},
+		{"tenant_domain", "", "the tenant's one domain, as in ada@armite.local"},
 		{"listener_addr", "", "ARM, login and every vault; the port is part of every URL"},
 		{"arm_host", "Bare hostnames; each must resolve to this machine (see docs/clients.md).", ""},
 		{"vault_host", "", "vaults are {name}.vault_host"},
