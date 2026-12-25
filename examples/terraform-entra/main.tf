@@ -45,8 +45,15 @@ resource "azuread_application_password" "app" {
   application_id = azuread_application.app.id
 }
 
+# The tenant's domain, asked for rather than written down, as in a
+# configuration for Entra. Armite has one: armite.local, unless
+# tenant_domain in armite.yaml names another.
+data "azuread_domains" "tenant" {
+  only_initial = true
+}
+
 resource "azuread_user" "ada" {
-  user_principal_name = "ada@armite.local"
+  user_principal_name = "ada@${data.azuread_domains.tenant.domains[0].domain_name}"
   display_name        = "Ada"
   mail_nickname       = "ada"
   password            = "P@ssw0rd!2026"
