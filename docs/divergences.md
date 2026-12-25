@@ -68,9 +68,16 @@ limitation_ (unverified against a live subscription), _invention_
 - **Nested groups may form a cycle** (a in b, b in a); every walk stops
   at what it has already seen. Whether Entra refuses such a nesting was
   not captured. _accepted limitation_
-- **Any domain in a userPrincipalName, any password.** No verified
-  domains and no password policy; a user's password is stored as a
-  PBKDF2 hash that nothing reads yet. _simplification_
+- **One domain, from the configuration.** `GET /domains` lists
+  `tenant_domain` (`armite.local` unless set) as the tenant's initial,
+  default and verified domain; in Azure a tenant starts with
+  `{name}.onmicrosoft.com` and may add and verify others. Adding,
+  changing or removing a domain through Graph is refused with 501.
+  _simplification_
+- **Any domain in a userPrincipalName, any password.** A user principal
+  name is not held to the tenant's domain, and there is no password
+  policy; a user's password is stored as a PBKDF2 hash that nothing
+  reads yet. _simplification_
 - **Properties Armite does not act on are kept as written, and not
   checked.** An application's `web` settings or a user's `jobTitle`
   read back exactly as sent, which Terraform needs; a value Graph would

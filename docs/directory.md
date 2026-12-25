@@ -61,6 +61,24 @@ Creating a user, a group or a service principal takes about twenty
 seconds each: the provider waits for a replication Armite does not
 have.
 
+The tenant's domain comes from the provider too, as against Entra.
+`azuread_domains` returns the one domain Armite has: `armite.local`,
+unless `tenant_domain` in [the configuration](./config.md#keys) names
+another.
+
+```hcl
+data "azuread_domains" "tenant" {
+  only_initial = true
+}
+
+resource "azuread_user" "ada" {
+  user_principal_name = "ada@${data.azuread_domains.tenant.domains[0].domain_name}"
+  display_name        = "Ada"
+  mail_nickname       = "ada"
+  password            = "P@ssw0rd!2026"
+}
+```
+
 ## What is served
 
 | Objects            | Operations                                                                              |
@@ -72,6 +90,7 @@ have.
 | Owners             | of applications, service principals and groups: set at creation, added, listed, removed |
 | Membership         | `memberOf`, `transitiveMemberOf`, `checkMemberGroups`, `getMemberGroups`                |
 | Any principal      | `directoryObjects/getByIds`, which is how `az role assignment list` names principals    |
+| Domains            | the tenant's one domain, read only: listed, and read by name                            |
 
 Listings take `$filter` with `eq`, `and`, `startswith()` and
 `/any(c:c eq …)`. The `beta` endpoint answers as `v1.0` does.
