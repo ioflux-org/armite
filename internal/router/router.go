@@ -11,12 +11,13 @@ import (
 // Router dispatches by hostname: one TLS listener, four planes. It owns no
 // handler construction - main builds the planes and injects them.
 type Router struct {
-	cfg   config.Config
-	login http.Handler
-	arm   http.Handler
-	vault http.Handler
-	blob  http.Handler
-	graph http.Handler
+	cfg    config.Config
+	login  http.Handler
+	arm    http.Handler
+	vault  http.Handler
+	blob   http.Handler
+	graph  http.Handler
+	health http.Handler
 }
 
 // New returns a Router sending cfg.LoginHost to login, any subdomain of
@@ -29,7 +30,20 @@ func New(cfg config.Config, login, arm, vault, blob, graph http.Handler) *Router
 	return &Router{cfg: cfg, login: login, arm: arm, vault: vault, blob: blob, graph: graph}
 }
 
+// WithHealth makes the router answer config.HealthPath with h, whatever
+// the hostname and before any plane sees the request: a probe knows an
+// address and a port, not which name to send. It returns the router, so
+// the call chains onto New.
+func (rt *Router) WithHealth(h http.Handler) *Router {
+	rt.health = h
+	return rt
+}
+
 func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if rt.health != nil && r.URL.Path == config.HealthPath {
+		rt.health.ServeHTTP(w, r)
+		return
+	}
 	host := stripPort(r.Host)
 	switch {
 	case host == rt.cfg.ARMHost:

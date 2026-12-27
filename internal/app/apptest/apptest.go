@@ -53,7 +53,7 @@ func Start(t *testing.T, tweak ...func(*config.Config)) *Server {
 // replayed state.
 func StartWith(t *testing.T, cfg config.Config, home string) *Server {
 	t.Helper()
-	a, err := app.New(cfg, home)
+	a, err := app.New(cfg, home, "test")
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
 	}

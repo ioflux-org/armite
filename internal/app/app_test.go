@@ -2,10 +2,12 @@ package app_test
 
 import (
 	"encoding/json"
+	"io"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/ioflux-org/armite/internal/app"
 	"github.com/ioflux-org/armite/internal/app/apptest"
 	"github.com/ioflux-org/armite/internal/config"
 )
@@ -244,5 +246,62 @@ func TestAGroupsRoleReachesItsMembers(t *testing.T) {
 	}
 	if st, body := s.Do("GET", groups, spTok, ""); st != 403 || !strings.Contains(body, "AuthorizationFailed") {
 		t.Fatalf("after leaving the group: %d %s, want 403", st, body)
+	}
+}
+
+// The health endpoint answers over the real listener with no token, on a
+// plane's hostname, on a storage account's and on the bare address a
+// probe dials, and says what was assembled.
+func TestHealthAnswersOnEveryHostWithoutAToken(t *testing.T) {
+	s := apptest.Start(t)
+	cfg := s.App.Config
+	// Written out, as it is in a probe's own file: renaming the path
+	// breaks every one of those, and must break this test first.
+	const path = "/_armite/health"
+	_, port, _ := strings.Cut(cfg.ListenerAddr, ":")
+	want := app.Health{Status: "ok", Version: "test", Storage: "off"}
+	for _, origin := range []string{
+		cfg.ARMBaseURL(), cfg.LoginBaseURL(), cfg.GraphBaseURL(),
+		strings.TrimSuffix(cfg.BlobURI("stdemo"), "/"), "https://127.0.0.1:" + port,
+	} {
+		resp, err := s.Client.Get(origin + path)
+		if err != nil {
+			t.Fatalf("%s: %v", origin, err)
+		}
+		var got app.Health
+		err = json.NewDecoder(resp.Body).Decode(&got)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("%s: status %d, %v", origin, resp.StatusCode, err)
+		}
+		if got != want {
+			t.Errorf("%s: %+v, want %+v", origin, got, want)
+		}
+		ct, cc := resp.Header.Get("Content-Type"), resp.Header.Get("Cache-Control")
+		if ct != "application/json" || cc != "no-store" {
+			t.Errorf("%s: Content-Type %q, Cache-Control %q", origin, ct, cc)
+		}
+		if id := resp.Header.Get("x-ms-request-id"); id != "" {
+			t.Errorf("%s: a probe was given a request id, so it was logged", origin)
+		}
+	}
+
+	head, err := s.Client.Head(cfg.ARMBaseURL() + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(head.Body)
+	head.Body.Close()
+	if head.StatusCode != 200 || len(body) != 0 {
+		t.Errorf("HEAD: status %d with %d bytes of body", head.StatusCode, len(body))
+	}
+
+	post, err := s.Client.Post(cfg.ARMBaseURL()+path, "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post.Body.Close()
+	if allow := post.Header.Get("Allow"); post.StatusCode != 405 || allow != "GET, HEAD" {
+		t.Errorf("POST: status %d, Allow %q", post.StatusCode, allow)
 	}
 }
