@@ -10,6 +10,7 @@ armite config show --secrets
 armite config check         # validate the file without starting the server
 armite hosts                # the /etc/hosts lines for every hostname the server answers to
 armite doctor               # checks the directories, hostnames, ports and Azurite the way a client would; exit 1 on a problem
+armite health               # asks the running server whether it is up: exit 0 and its answer, or exit 1; --wait 30s keeps asking
 armite reset [-y]           # deletes the state (resources, assignments, secrets, blobs); the CA, keys and the Azurite copy stay
 armite azurite install      # a pinned Azurite in Armite's cache, via your npm; the server finds it without PATH changes
 ```

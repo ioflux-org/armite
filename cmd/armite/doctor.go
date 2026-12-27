@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"log"
@@ -137,18 +135,10 @@ func listenerFinding(cfg config.Config, home string) (finding, bool) {
 		return finding{"ok", name, "free"}, false
 	}
 	conn.Close()
-	pem, err := os.ReadFile(filepath.Join(home, pki.CACertFile))
+	client, err := selfClient(cfg, home)
 	if err != nil {
 		return finding{"warn", name, "in use, and no CA yet to tell whether it is Armite"}, false
 	}
-	roots := x509.NewCertPool()
-	roots.AppendCertsFromPEM(pem)
-	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: cfg.ARMHost},
-		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, network, loopback(addr))
-		},
-	}}
 	resp, err := client.Get(cfg.ARMBaseURL() + "/metadata/endpoints?api-version=2022-09-01")
 	if err != nil {
 		return finding{"fail", name, "in use by something that is not Armite: " + err.Error()}, false

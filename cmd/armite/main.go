@@ -139,6 +139,9 @@ func runCommand(cfg config.Config, path string, args []string) {
 	case "doctor":
 		runDoctor(cfg, path)
 		return
+	case "health":
+		runHealth(cfg, args[1:])
+		return
 	case "reset":
 		runReset(cfg, args[1:])
 		return
@@ -189,7 +192,8 @@ func runCommand(cfg config.Config, path string, args []string) {
 		}
 	}
 	fmt.Fprintf(os.Stderr, "usage: armite [config init [file] | config show [--secrets] | "+
-		"azurite install [version] | config check | hosts | doctor | reset [-y] | version]\n")
+		"azurite install [version] | config check | hosts | doctor | "+
+		"health [--wait <duration>] | reset [-y] | version]\n")
 	os.Exit(2)
 }
 

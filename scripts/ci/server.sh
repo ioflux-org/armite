@@ -19,16 +19,15 @@ start() {
     [ -x "$BIN" ] || go build -o "$BIN" ./cmd/armite
     "$BIN" >> "$CI_DIR/server.log" 2>&1 &
     echo $! > "$CI_DIR/server.pid"
-    for _ in $(seq 1 60); do
-        grep -q 'Serving https' "$CI_DIR/server.log" 2>/dev/null && break
-        sleep 0.5
-    done
-    if ! grep -q 'Serving https' "$CI_DIR/server.log"; then
+    # The server is asked, its log is not read: health answers once
+    # everything is assembled, and says who serves storage.
+    if ! health=$("$BIN" health --wait 30s); then
         echo "server did not start:" >&2; cat "$CI_DIR/server.log" >&2; exit 1
     fi
-    if grep -q 'Microsoft.Storage disabled' "$CI_DIR/server.log"; then
-        echo "azurite-blob is not on PATH: npm install -g azurite" >&2; exit 1
-    fi
+    case "$health" in
+    *'"storage":"off"'*)
+        echo "azurite-blob is not on PATH: npm install -g azurite" >&2; exit 1 ;;
+    esac
     echo "serving; CA at $ARMITE_HOME/ca.pem, log at $CI_DIR/server.log"
 }
 
