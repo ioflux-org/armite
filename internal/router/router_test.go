@@ -59,3 +59,41 @@ func TestStorageOffFallsThroughToARM(t *testing.T) {
 		t.Errorf("with no blob plane, dispatched to %q, want arm", got)
 	}
 }
+
+// The health path is answered before the hostname is looked at: on a
+// plane's own name, on a storage account's, on a bare address. Any other
+// path still reaches its plane, and without WithHealth the path is one
+// more request for the planes.
+func TestHealthIsAnsweredOnEveryHost(t *testing.T) {
+	planes := func() *Router {
+		return New(config.Default(), plane("login"), plane("arm"), plane("vault"),
+			plane("blob"), plane("graph"))
+	}
+	served := func(rt *Router, host, path string) string {
+		req := httptest.NewRequest(http.MethodGet, "https://"+host+path, nil)
+		res := httptest.NewRecorder()
+		rt.ServeHTTP(res, req)
+		return res.Header().Get("X-Plane")
+	}
+	rt := planes().WithHealth(plane("health"))
+	for _, host := range []string{
+		"management.localhost:8443", "login.localhost:8443", "graph.localhost:8443",
+		"kv-demo.vault.localhost:8443", "mystore.blob.core.localhost:8443",
+		"127.0.0.1:8443", "10.1.2.3:8443",
+	} {
+		if got := served(rt, host, config.HealthPath); got != "health" {
+			t.Errorf("%s%s: answered by %q, want health", host, config.HealthPath, got)
+		}
+	}
+	// Only the exact path is the server's own: these still reach a plane.
+	const account = "mystore.blob.core.localhost:8443"
+	for _, path := range []string{config.HealthPath + "/", config.HealthPath + "z",
+		"/_armite", "/health", "/container/blob/health"} {
+		if got := served(rt, account, path); got != "blob" {
+			t.Errorf("%s: answered by %q, want blob", path, got)
+		}
+	}
+	if got := served(planes(), "127.0.0.1:8443", config.HealthPath); got != "arm" {
+		t.Errorf("without WithHealth: answered by %q, want arm", got)
+	}
+}

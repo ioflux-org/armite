@@ -49,8 +49,9 @@ type App struct {
 }
 
 // New binds the listeners, builds the identity under home, opens the
-// state and assembles the planes. Nothing is served until Serve.
-func New(cfg config.Config, home string) (a *App, err error) {
+// state and assembles the planes. Nothing is served until Serve. version
+// is the build's name, which the health endpoint reports.
+func New(cfg config.Config, home, version string) (a *App, err error) {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return nil, err
 	}
@@ -167,6 +168,14 @@ func New(cfg config.Config, home string) (a *App, err error) {
 	dataPlane := httplog.Wrap("vault", vaults.DataPlane(&signingKey.PublicKey, time.Now, checker))
 	graphPlane := httplog.Wrap("graph", graph.New(cfg, dir, &signingKey.PublicKey, time.Now))
 
+	// Everything above has succeeded by the time the listener answers, so
+	// answering at all is the health: there is no "starting" to report.
+	// cfg.Azurite.Mode is the mode in effect, "off" when Azurite was not
+	// found.
+	health := Health{Status: "ok", Version: version, Storage: cfg.Azurite.Mode}
+	entraPlane := httplog.Wrap("entra", login)
+	planes := router.New(cfg, entraPlane, arm, dataPlane, blobPlane, graphPlane)
+
 	return &App{
 		Config:   cfg,
 		CACert:   filepath.Join(home, pki.CACertFile),
@@ -174,7 +183,7 @@ func New(cfg config.Config, home string) (a *App, err error) {
 		imdsLn:   imdsLn,
 		certFile: certFile,
 		keyFile:  keyFile,
-		server:   &http.Server{Handler: router.New(cfg, httplog.Wrap("entra", login), arm, dataPlane, blobPlane, graphPlane)},
+		server:   &http.Server{Handler: planes.WithHealth(healthHandler(health))},
 		imds:     &http.Server{Handler: httplog.Wrap("imds", entra.NewIMDS(cfg, signingKey))},
 		accounts: accounts,
 		journal:  journal,

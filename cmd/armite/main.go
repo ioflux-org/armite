@@ -79,7 +79,7 @@ func main() {
 		log.Printf("Loaded configuration from %s", path)
 	}
 	home := config.Home()
-	a, err := app.New(cfg, home)
+	a, err := app.New(cfg, home, buildVersion())
 	if err != nil {
 		log.Fatal(err)
 	}

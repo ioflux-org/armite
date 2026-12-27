@@ -22,6 +22,11 @@ const (
 // Azure's own, which every client asks for by default.
 const StorageAudience = "https://storage.azure.com"
 
+// HealthPath is the server's own endpoint, the one path that is not
+// Azure's. Nothing Azure serves starts with /_armite, and a container
+// name cannot hold an underscore, so the path is free on every hostname.
+const HealthPath = "/_armite/health"
+
 // SeedAssignment is a role assignment granted at boot - the answer to
 // "who assigns the first role". Real Azure grants the account owner at
 // subscription creation, out of band; Armite grants from config.
