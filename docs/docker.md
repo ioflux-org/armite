@@ -91,6 +91,60 @@ docker run --rm -v armite_data:/data alpine rm -rf /data/state
 docker compose start
 ```
 
+## Health
+
+The image has a `HEALTHCHECK`: Docker runs `armite health` inside the
+container, every second while it starts and every 30 seconds after
+that, so `docker ps` shows `(healthy)` a moment after the server is up.
+The one-second checks need Docker Engine 25 or newer; an older engine
+makes its first check after 30 seconds.
+
+```bash
+docker compose up -d --wait        # returns when Armite answers
+docker compose ps                  # STATUS: Up 4 seconds (healthy)
+```
+
+A service that needs Armite waits for it in the compose file:
+
+```yaml
+services:
+  app:
+    depends_on:
+      armite:
+        condition: service_healthy
+```
+
+The check is one request that needs no token. `GET /_armite/health`
+answers on the listener whatever the hostname, so it works by address,
+before any hostname resolves:
+
+```bash
+curl --cacert ./ca.pem https://127.0.0.1:8443/_armite/health
+```
+
+```json
+{"status":"ok","version":"v0.4.0","storage":"managed"}
+```
+
+`storage` is the mode in effect, `managed`, `byo` or `off` (see
+[storage.md](storage.md)); it is not a check of Azurite at that moment.
+The server answers only once everything is assembled, Azurite included,
+so an answer is the whole readiness check. A Kubernetes probe is the
+same request; the kubelet does not verify the certificate:
+
+```yaml
+readinessProbe:
+  httpGet:
+    path: /_armite/health
+    port: 8443
+    scheme: HTTPS
+```
+
+Outside a container, `armite health` asks the server of the same home
+directory and exits 0 or 1. `armite health --wait 30s` keeps asking for
+that long: the way a script waits for a server it has just started.
+A number with no unit is seconds: `--wait 30` waits as long.
+
 ## Reaching it
 
 Every client talks to Armite by hostname, so the hostnames must

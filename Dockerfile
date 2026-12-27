@@ -39,4 +39,9 @@ VOLUME /data
 ENV ARMITE_HOME=/data ARMITE_LISTEN_ADDR=0.0.0.0:8443 ARMITE_IMDS_ADDR=0.0.0.0:8081 \
     ARMITE_CONTAINER=1
 EXPOSE 8443 8081
+# Docker asks the server through its own binary, which knows the port
+# and trusts the CA in /data. Every second while it starts, so the
+# container is healthy a moment after it is up; every 30 s from then on.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=1s \
+    CMD ["/app/armite", "health"]
 ENTRYPOINT ["/app/armite"]
