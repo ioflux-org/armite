@@ -26,6 +26,10 @@ limitation_ (unverified against a live subscription), _invention_
   persists across restarts in a local, encrypted
   journal (see [persistence.md](persistence.md)), not in a database:
   one server per state directory. _simplification_
+- **A health endpoint.** `GET /_armite/health` answers on every
+  hostname with no token: the version, and who serves storage. Azure's
+  hosts have no such path. See [docker.md](docker.md#health).
+  _invention_
 - **Key files on Windows** carry the profile folder's inherited ACL;
   the 0600 mode set on other platforms has no equivalent there.
   _environment_

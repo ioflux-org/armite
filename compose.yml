@@ -9,6 +9,11 @@ services:
       - "127.0.0.1:8081:8081"
     volumes:
       - data:/data
+    # The image has a HEALTHCHECK: `docker compose up -d --wait` returns
+    # when Armite answers, and a service of yours starts after it with
+    #   depends_on:
+    #     armite:
+    #       condition: service_healthy
 
 # The volume is Armite's home directory: the CA and keys generated at
 # first boot, and state/ with everything created through the API,
