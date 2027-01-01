@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -189,6 +190,7 @@ func TestTemplateIsCommentedAndLoadable(t *testing.T) {
 	wants := []string{"# Armite configuration", "# Owner", "# Contributor", "role_assignments:",
 		"# Where resources, role assignments and secrets persist", "compact_after_mb: 8",
 		"tenant_domain: armite.local # the tenant's one domain",
+		"token_lifetime: 1h # how long a token lasts",
 		"blob_host: blob.core.localhost", "# The blob store behind storage accounts", "mode: managed",
 		"# text: one line per message", "format: text"}
 	for _, want := range wants {
@@ -239,5 +241,98 @@ func TestAnnotateRejectsUnknownPath(t *testing.T) {
 		if err := annotate(&doc, path, "h", ""); err == nil {
 			t.Errorf("annotate(%q) must fail: a renamed key must not drop its comment", path)
 		}
+	}
+}
+
+// A number with no unit is seconds. Everything else is Go's own form,
+// and what Go refuses stays refused.
+func TestParseDuration(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want time.Duration
+		ok   bool
+	}{
+		{"1h", time.Hour, true},
+		{"90s", 90 * time.Second, true},
+		{"1h30m", 90 * time.Minute, true},
+		{"300", 300 * time.Second, true},
+		{"1.5", 1500 * time.Millisecond, true},
+		{"0", 0, true},
+		{"-5s", -5 * time.Second, true},
+		{"", 0, false},
+		{"soon", 0, false},
+		{"1m30", 0, false},
+		{"30n", 0, false},
+		{"-5", 0, false},
+		{"5 m", 0, false},
+		{"1.2.3", 0, false},
+	} {
+		got, err := ParseDuration(tc.in)
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("ParseDuration(%q) = %v, %v; want %v, ok %v",
+				tc.in, got, err, tc.want, tc.ok)
+		}
+	}
+}
+
+// token_lifetime is one hour unless the file or the environment says
+// otherwise, and a value that cannot be a lifetime is refused by name.
+func TestTokenLifetime(t *testing.T) {
+	if got := Default().TokenTTL(); got != time.Hour {
+		t.Errorf("the default is %v, want 1h", got)
+	}
+	for _, tc := range []struct {
+		body string
+		want time.Duration
+	}{
+		{"token_lifetime: 5m\n", 5 * time.Minute},
+		{"token_lifetime: 300\n", 5 * time.Minute},
+		{"token_lifetime: 1h30m\n", 90 * time.Minute},
+		{"token_lifetime: 2.9\n", 2 * time.Second},
+		{"token_lifetime:\n", time.Hour},
+		{"tenant_name: Contoso\n", time.Hour},
+	} {
+		got, err := Load(writeYAML(t, tc.body))
+		if err != nil || got.TokenTTL() != tc.want {
+			t.Errorf("%q: TokenTTL = %v, %v; want %v",
+				tc.body, got.TokenTTL(), err, tc.want)
+		}
+	}
+
+	cfg := Default()
+	for _, tc := range []struct{ value, want string }{
+		{"soon", "not a duration"},
+		{"", "not a duration"},
+		{"1m30", "not a duration"},
+		{"1d", "not a duration"},
+		{"1s", "too short"},
+		{"1.9", "too short"},
+		{"0", "too short"},
+		{"-5m", "too short"},
+	} {
+		cfg.TokenLifetime = tc.value
+		err := cfg.Validate()
+		if err == nil || !strings.Contains(err.Error(), "token_lifetime: ") ||
+			!strings.Contains(err.Error(), tc.want) {
+			t.Errorf("token_lifetime %q: want %q in the error, got: %v",
+				tc.value, tc.want, err)
+		}
+	}
+	for _, value := range []string{"2s", "2", "1m", "24h", "8760h"} {
+		cfg.TokenLifetime = value
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("token_lifetime %q must be accepted: %v", value, err)
+		}
+	}
+
+	t.Setenv("ARMITE_TOKEN_LIFETIME", "45")
+	got, err := Load(writeYAML(t, "token_lifetime: 5m\n"))
+	if err != nil || got.TokenTTL() != 45*time.Second {
+		t.Errorf("env must win over the file: %v, %v", got.TokenTTL(), err)
+	}
+	t.Setenv("ARMITE_TOKEN_LIFETIME", "soon")
+	_, err = Load("")
+	if err == nil || !strings.Contains(err.Error(), `token_lifetime: "soon"`) {
+		t.Errorf("a bad value from the environment must be named: %v", err)
 	}
 }

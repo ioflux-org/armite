@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -30,6 +31,11 @@ var domainPattern = regexp.MustCompile(
 
 // storageNamePattern is Azure's rule for storage account names.
 var storageNamePattern = regexp.MustCompile(`^[a-z0-9]{3,24}$`)
+
+// minTokenLifetime keeps expires_in, which is one second less than the
+// lifetime, above zero. A zero would not say "expired": Go's oauth2
+// package reads it as a token that never expires.
+const minTokenLifetime = 2 * time.Second
 
 // Load builds the effective configuration: the defaults, then the YAML
 // file at path laid over them (a key that is absent keeps its default;
@@ -114,6 +120,14 @@ func (c Config) Validate() error {
 	}
 	if !strings.HasPrefix(c.ARMAudience, "https://") {
 		fail("arm_audience", fmt.Sprintf("%q must be an https:// URL", c.ARMAudience))
+	}
+	if d, err := ParseDuration(c.TokenLifetime); err != nil {
+		fail("token_lifetime", fmt.Sprintf(
+			"%q is not a duration: write 1h, 90s or a number of seconds",
+			c.TokenLifetime))
+	} else if d < minTokenLifetime {
+		fail("token_lifetime", fmt.Sprintf(
+			"%q is too short: the least is %s", c.TokenLifetime, minTokenLifetime))
 	}
 
 	principals := map[string]string{} // object id -> which key declared it
@@ -282,6 +296,8 @@ func Template() ([]byte, error) {
 		{"blob_host", "", "storage accounts are {name}.blob_host; must start with blob."},
 		{"graph_host", "", "Microsoft Graph, the directory (az ad): applications, service principals, users, groups"},
 		{"arm_audience", "", "the ARM token audience clients ask for"},
+		{"token_lifetime", "", "how long a token lasts (1h, 90s, or seconds); " +
+			"shorten it to test expiry"},
 		{"clients", "Service principals that can log in with client_credentials.", ""},
 		{"imds_addr", "", "managed identity endpoint (AZURE_POD_IDENTITY_AUTHORITY_HOST)"},
 		{"managed_identity", "The principal IMDS issues tokens for; it has no secret.", ""},
