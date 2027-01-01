@@ -211,8 +211,69 @@ func TestTokenHappyPath(t *testing.T) {
 		t.Errorf("identity claims = oid %q sub %q appid %q tid %q; want %q %q %q %q",
 			c.ObjectID, c.Subject, c.AppID, c.TenantID, cl.ObjectID, cl.ObjectID, cl.ID, cfg.TenantID)
 	}
-	if c.ExpiresAt-c.IssuedAt != int64(tokenLifetime.Seconds()) {
-		t.Errorf("exp-iat = %d, want %d", c.ExpiresAt-c.IssuedAt, int64(tokenLifetime.Seconds()))
+	if c.ExpiresAt-c.IssuedAt != 3600 || resp.ExpiresIn != 3599 {
+		t.Errorf("exp-iat = %d, expires_in = %d; want the default hour: 3600, 3599",
+			c.ExpiresAt-c.IssuedAt, resp.ExpiresIn)
+	}
+}
+
+// Both issuers follow token_lifetime: the exp claim is that long after
+// iat, and the response says one second less, the way Entra does.
+func TestTokensLastAsLongAsConfigured(t *testing.T) {
+	for _, tc := range []struct {
+		lifetime string
+		seconds  int64
+	}{
+		{"1h", 3600},
+		{"1m", 60},
+		{"90", 90},
+		{"2s", 2},
+	} {
+		cfg := config.Default()
+		cfg.TokenLifetime = tc.lifetime
+		// lasts is exp-iat of a token that an issuer returned.
+		lasts := func(token string) int64 {
+			t.Helper()
+			c, err := VerifyToken(&testKey.PublicKey, token)
+			if err != nil {
+				t.Fatalf("%s: VerifyToken: %v", tc.lifetime, err)
+			}
+			return c.ExpiresAt - c.IssuedAt
+		}
+
+		rec := postToken(t, New(cfg, testKey), validForm(cfg))
+		var resp struct {
+			ExpiresIn    int64  `json:"expires_in"`
+			ExtExpiresIn int64  `json:"ext_expires_in"`
+			AccessToken  string `json:"access_token"`
+		}
+		err := json.Unmarshal(rec.Body.Bytes(), &resp)
+		if err != nil || rec.Code != 200 {
+			t.Fatalf("%s: token endpoint: %d %s", tc.lifetime, rec.Code, rec.Body)
+		}
+		if got := lasts(resp.AccessToken); got != tc.seconds ||
+			resp.ExpiresIn != tc.seconds-1 || resp.ExtExpiresIn != tc.seconds-1 {
+			t.Errorf("%s: token endpoint: exp-iat %d, expires_in %d, ext_expires_in %d",
+				tc.lifetime, got, resp.ExpiresIn, resp.ExtExpiresIn)
+		}
+
+		// IMDS says the same in strings.
+		rec = imdsGet(t, NewIMDS(cfg, testKey), imdsQuery, true)
+		var imds struct {
+			ExpiresIn    string `json:"expires_in"`
+			ExtExpiresIn string `json:"ext_expires_in"`
+			AccessToken  string `json:"access_token"`
+		}
+		err = json.Unmarshal(rec.Body.Bytes(), &imds)
+		if err != nil || rec.Code != 200 {
+			t.Fatalf("%s: IMDS: %d %s", tc.lifetime, rec.Code, rec.Body)
+		}
+		left := strconv.FormatInt(tc.seconds-1, 10)
+		if got := lasts(imds.AccessToken); got != tc.seconds ||
+			imds.ExpiresIn != left || imds.ExtExpiresIn != left {
+			t.Errorf("%s: IMDS: exp-iat %d, expires_in %q, ext_expires_in %q",
+				tc.lifetime, got, imds.ExpiresIn, imds.ExtExpiresIn)
+		}
 	}
 }
 

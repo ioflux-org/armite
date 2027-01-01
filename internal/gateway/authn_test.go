@@ -129,3 +129,52 @@ func TestAuthenticate(t *testing.T) {
 		}
 	}
 }
+
+// A token is good for as long as token_lifetime says and not a second
+// more. The clock is moved to the token's own exp claim: nobody waits.
+func TestTokenExpiresWhenItsLifetimeEnds(t *testing.T) {
+	const scope = "https://management.azure.com/.default"
+	const expired = azerr.CodeExpiredAuthenticationToken
+	cfg := config.Default()
+	cfg.TokenLifetime = "1m"
+	short := mintToken(t, cfg, testKey, scope)
+	hour := mintToken(t, config.Default(), testKey, scope)
+
+	c, err := entra.VerifyToken(&testKey.PublicKey, short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := time.Unix(c.ExpiresAt, 0)
+	if lasted := end.Sub(time.Unix(c.IssuedAt, 0)); lasted != time.Minute {
+		t.Fatalf("the token lasts %v, want 1m", lasted)
+	}
+
+	for _, tc := range []struct {
+		name     string
+		token    string
+		now      time.Time
+		wantCode string
+	}{
+		{"one second before the end", short, end.Add(-time.Second), ""},
+		{"at the end", short, end, expired},
+		{"a minute after", short, end.Add(time.Minute), expired},
+		{"an hour-long token at that moment", hour, end.Add(time.Minute), ""},
+	} {
+		clock := func() time.Time { return tc.now }
+		auth := NewAuthenticator(cfg, &testKey.PublicKey, clock)
+		p, fail := auth.Verify("Bearer " + tc.token)
+		if fail.Code != tc.wantCode {
+			t.Errorf("%s: code %q (%s), want %q",
+				tc.name, fail.Code, fail.Message, tc.wantCode)
+			continue
+		}
+		if tc.wantCode == "" && p.ObjectID != cfg.Clients[0].ObjectID {
+			t.Errorf("%s: principal %+v", tc.name, p)
+		}
+		// The 401 says when the token ended, as ARM's does.
+		ended := end.UTC().Format(time.RFC3339)
+		if tc.wantCode != "" && !strings.Contains(fail.Message, ended) {
+			t.Errorf("%s: the message must name %s: %s", tc.name, ended, fail.Message)
+		}
+	}
+}
