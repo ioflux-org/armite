@@ -62,15 +62,16 @@ func (p *Provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// model: vault soft delete is not emulated and there are no
 		// managed HSMs. Always empty, so az keyvault list and
 		// list-deleted work and show nothing extra.
-		if r.Method != http.MethodGet {
-			azerr.WriteError(w, http.StatusMethodNotAllowed, azerr.CodeMethodNotAllowed,
-				"The method '"+r.Method+"' is not allowed on '"+chain+"'.")
+		emptyCollection(w, r, chain)
+	case "locations/deletedvaults":
+		// With a vault's name this is one deleted vault, and there is
+		// none. Without it the ID has one name only, the location:
+		// the deleted vaults of that location, a list as empty as the
+		// subscription's.
+		if !rt.ID.IsInstance() {
+			emptyCollection(w, r, chain)
 			return
 		}
-		gateway.WriteJSON(w, http.StatusOK, struct {
-			Value []any `json:"value"`
-		}{[]any{}})
-	case "locations/deletedvaults":
 		azerr.WriteError(w, http.StatusNotFound, azerr.CodeResourceNotFound,
 			"Vault soft delete is not emulated: no deleted vault named '"+rt.ID.Names[1]+"' exists.")
 	case "locations/deletedvaults/purge":
@@ -103,6 +104,19 @@ func (p *Provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"The resource type '"+chain+"' could not be found in the namespace "+
 				"'Microsoft.KeyVault' for api version '"+rt.APIVersion+"'.")
 	}
+}
+
+// emptyCollection answers a list that never has an item: 200 and no
+// values on GET, 405 on any other method.
+func emptyCollection(w http.ResponseWriter, r *http.Request, chain string) {
+	if r.Method != http.MethodGet {
+		azerr.WriteError(w, http.StatusMethodNotAllowed, azerr.CodeMethodNotAllowed,
+			"The method '"+r.Method+"' is not allowed on '"+chain+"'.")
+		return
+	}
+	gateway.WriteJSON(w, http.StatusOK, struct {
+		Value []any `json:"value"`
+	}{[]any{}})
 }
 
 // internalError is the provider's own failure: logged with detail, told

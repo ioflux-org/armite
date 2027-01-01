@@ -223,9 +223,26 @@ func TestEmptyCollections(t *testing.T) {
 			t.Errorf("%s = %d %s, want 200 {\"value\":[]}", coll, rec.Code, rec.Body.String())
 		}
 	}
-	rec := serve(t, p, http.MethodGet, sub+"/providers/Microsoft.KeyVault/locations/eastus/deletedVaults/kv1", "")
+	loc := sub + "/providers/Microsoft.KeyVault/locations/eastus"
+	rec := serve(t, p, http.MethodGet, loc+"/deletedVaults/kv1", "")
 	if rec.Code != http.StatusNotFound || code(rec) != azerr.CodeResourceNotFound {
 		t.Errorf("get deleted: status = %d code %q, want 404", rec.Code, code(rec))
+	}
+	// The same path with no vault name has one name, the location. It
+	// is a list, and the handler must not look for a second name.
+	rec = serve(t, p, http.MethodGet, loc+"/deletedVaults", "")
+	if rec.Code != http.StatusOK || rec.Body.String() != `{"value":[]}` {
+		t.Errorf("a location's deleted vaults = %d %s, want 200 {\"value\":[]}",
+			rec.Code, rec.Body.String())
+	}
+	rec = serve(t, p, http.MethodPost, loc+"/deletedVaults", "")
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST on that list: status = %d, want 405", rec.Code)
+	}
+	rec = serve(t, p, http.MethodGet, loc, "")
+	if rec.Code != http.StatusNotFound || code(rec) != azerr.CodeInvalidResourceType {
+		t.Errorf("a location and nothing after it: status = %d code %q, want 404",
+			rec.Code, code(rec))
 	}
 }
 
