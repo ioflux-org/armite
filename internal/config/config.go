@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // Built-in role definition GUIDs are globally fixed across Azure: the same
@@ -80,6 +81,7 @@ type Config struct {
 	BlobHost             string           `yaml:"blob_host"`
 	GraphHost            string           `yaml:"graph_host"`
 	ARMAudience          string           `yaml:"arm_audience"`
+	TokenLifetime        string           `yaml:"token_lifetime"`
 	Clients              []Client         `yaml:"clients"`
 	IMDSAddr             string           `yaml:"imds_addr"`
 	ManagedIdentity      ManagedIdentity  `yaml:"managed_identity"`
@@ -199,6 +201,7 @@ func Default() Config {
 		BlobHost:             "blob.core.localhost",
 		GraphHost:            "graph.localhost",
 		ARMAudience:          "https://management.azure.com",
+		TokenLifetime:        "1h",
 		Clients: []Client{{
 			ID:       "33333333-3333-3333-3333-333333333333",
 			Secret:   "armite-secret",
@@ -341,9 +344,10 @@ func (c Config) AzuriteURL() string {
 // ARMITE_IMDS_ADDR - the defaults bind the loopback interface, which
 // a container's published ports cannot reach, so the image sets both to
 // 0.0.0.0 - the state directory and key, ARMITE_STATE_DIR and
-// ARMITE_STATE_KEY, and the log format, ARMITE_LOG_FORMAT. The home
-// directory itself is ARMITE_HOME, read by Home and DataDir. Hostnames
-// and the port clients use are unchanged.
+// ARMITE_STATE_KEY, the log format, ARMITE_LOG_FORMAT, and how long a
+// token lasts, ARMITE_TOKEN_LIFETIME. The home directory itself is
+// ARMITE_HOME, read by Home and DataDir. Hostnames and the port clients
+// use are unchanged.
 func FromEnv() Config {
 	cfg := Default()
 	applyEnv(&cfg)
@@ -366,6 +370,29 @@ func applyEnv(cfg *Config) {
 	if v := os.Getenv("ARMITE_LOG_FORMAT"); v != "" {
 		cfg.Log.Format = v
 	}
+	if v := os.Getenv("ARMITE_TOKEN_LIFETIME"); v != "" {
+		cfg.TokenLifetime = v
+	}
+}
+
+// ParseDuration reads a duration the way Armite takes one everywhere:
+// Go's form ("90s", "1h30m"), or a number with no unit, which is
+// seconds, as it is for sleep and timeout. time.ParseDuration refuses
+// such a number, so a value of digits and dots only gets an "s".
+func ParseDuration(s string) (time.Duration, error) {
+	if strings.Trim(s, "0123456789.") == "" {
+		s += "s"
+	}
+	return time.ParseDuration(s)
+}
+
+// TokenTTL is token_lifetime as a duration: how long after it is issued
+// an access token expires. A token's times are whole seconds, so a
+// fraction is dropped. Validate has refused a value that does not
+// parse, which leaves no error to return here.
+func (c Config) TokenTTL() time.Duration {
+	d, _ := ParseDuration(c.TokenLifetime)
+	return d.Truncate(time.Second)
 }
 
 // IMDSURL is the address clients set as AZURE_POD_IDENTITY_AUTHORITY_HOST.
