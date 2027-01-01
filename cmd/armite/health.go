@@ -103,13 +103,7 @@ func healthWait(args []string) (time.Duration, error) {
 	default:
 		return 0, fmt.Errorf("usage: armite health [--wait <duration>]")
 	}
-	// ParseDuration refuses a number with no unit. sleep and timeout read
-	// one as seconds, and so does this: digits and dots only get an "s".
-	unit := ""
-	if strings.Trim(value, "0123456789.") == "" {
-		unit = "s"
-	}
-	d, err := time.ParseDuration(value + unit)
+	d, err := config.ParseDuration(value)
 	if err != nil || d < 0 {
 		return 0, fmt.Errorf(
 			"--wait takes seconds or a duration like 1m30s, not %q", value)
