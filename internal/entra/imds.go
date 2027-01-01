@@ -89,14 +89,14 @@ func (s *IMDS) serveToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	expiresIn := strconv.FormatInt(int64(tokenLifetime.Seconds())-1, 10)
+	left := strconv.FormatInt(expiresIn(s.cfg), 10)
 	w.Header().Set("Content-Type", "application/json")
 	resp := imdsTokenResponse{
 		AccessToken:  token,
 		ClientID:     mi.ClientID,
-		ExpiresIn:    expiresIn,
+		ExpiresIn:    left,
 		ExpiresOn:    strconv.FormatInt(c.ExpiresAt, 10),
-		ExtExpiresIn: expiresIn,
+		ExtExpiresIn: left,
 		NotBefore:    strconv.FormatInt(c.NotBefore, 10),
 		Resource:     resource,
 		TokenType:    "Bearer",

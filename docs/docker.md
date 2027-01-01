@@ -163,16 +163,17 @@ Managed-identity clients set `AZURE_POD_IDENTITY_AUTHORITY_HOST=http://127.0.0.1
 
 ## Configuration
 
-| variable             | default                             | image                          |
-| -------------------- | ----------------------------------- | ------------------------------ |
-| `ARMITE_LISTEN_ADDR` | `127.0.0.1:8443`                    | `0.0.0.0:8443`                 |
-| `ARMITE_IMDS_ADDR`   | `127.0.0.1:8081`                    | `0.0.0.0:8081`                 |
-| `ARMITE_HOME`        | `~/.armite`                         | `/data`                        |
-| `ARMITE_STATE_DIR`   | the data directory (see config.md)  | unset (`/data/state`)          |
-| `ARMITE_STATE_KEY`   | unset (generated into the cert dir) | unset                          |
-| `ARMITE_CONFIG`      | unset (`./armite.yaml` if present)  | unset; mount a file and set it |
-| `ARMITE_LOG_FORMAT`  | `text`                              | unset; `json` for a collector  |
-| `ARMITE_CONTAINER`   | unset                               | `1`: hints say `docker cp`     |
+| variable                | default                             | image                            |
+| ----------------------- | ----------------------------------- | -------------------------------- |
+| `ARMITE_LISTEN_ADDR`    | `127.0.0.1:8443`                    | `0.0.0.0:8443`                   |
+| `ARMITE_IMDS_ADDR`      | `127.0.0.1:8081`                    | `0.0.0.0:8081`                   |
+| `ARMITE_HOME`           | `~/.armite`                         | `/data`                          |
+| `ARMITE_STATE_DIR`      | the data directory (see config.md)  | unset (`/data/state`)            |
+| `ARMITE_STATE_KEY`      | unset (generated into the cert dir) | unset                            |
+| `ARMITE_CONFIG`         | unset (`./armite.yaml` if present)  | unset; mount a file and set it   |
+| `ARMITE_LOG_FORMAT`     | `text`                              | unset; `json` for a collector    |
+| `ARMITE_TOKEN_LIFETIME` | `1h`                                | unset; `1m` to test token expiry |
+| `ARMITE_CONTAINER`      | unset                               | `1`: hints say `docker cp`       |
 
 The image binds all interfaces because Docker's published ports cannot
 reach a container's loopback interface; publish on `127.0.0.1` as above

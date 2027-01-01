@@ -49,6 +49,15 @@ limitation_ (unverified against a live subscription), _invention_
   groups, roles or `xms_*` claims. _simplification_
 - IMDS tokens are v2-shaped (real IMDS issues v1); the envelope keeps
   IMDS's string-typed `expires_in`. _simplification_
+- A token lasts as long as `token_lifetime` says, one hour by default,
+  from the token endpoint and from IMDS alike. Entra picks 60 to 90
+  minutes at random, and a lifetime policy can set ten minutes to a
+  day; Armite takes anything from two seconds, so that expiry can be
+  tested. See [config.md](config.md#short-lived-tokens).
+  _simplification_
+- An expired token is refused on every plane with that plane's status
+  and error code; the message is ARM's on all of them.
+  _simplification_
 - No consent or application permissions: any service principal with a
   valid secret gets a token for any audience it asks for.
   _simplification_

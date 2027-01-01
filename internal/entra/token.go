@@ -11,8 +11,6 @@ import (
 	"github.com/ioflux-org/armite/internal/directory"
 )
 
-const tokenLifetime = time.Hour
-
 type tokenResponse struct {
 	TokenType    string `json:"token_type"`
 	ExpiresIn    int64  `json:"expires_in"`
@@ -75,8 +73,8 @@ func (h *Handler) serveToken(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Pragma", "no-cache")
 	resp := tokenResponse{
 		TokenType:    "Bearer",
-		ExpiresIn:    int64(tokenLifetime.Seconds()) - 1,
-		ExtExpiresIn: int64(tokenLifetime.Seconds()) - 1,
+		ExpiresIn:    expiresIn(h.cfg),
+		ExtExpiresIn: expiresIn(h.cfg),
 		AccessToken:  token,
 	}
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
@@ -102,11 +100,18 @@ func newAppClaims(cfg config.Config, aud, objectID, appID string, now time.Time)
 		Audience:  aud,
 		IssuedAt:  now.Unix(),
 		NotBefore: now.Unix(),
-		ExpiresAt: now.Add(tokenLifetime).Unix(),
+		ExpiresAt: now.Add(cfg.TokenTTL()).Unix(),
 		TenantID:  cfg.TenantID,
 		ObjectID:  objectID,
 		AppID:     appID,
 		IDType:    "app",
 		Version:   "2.0",
 	}
+}
+
+// expiresIn is what a token response says is left of the token, in
+// seconds: one less than its lifetime, as Entra answers 3599 for an
+// hour. The token endpoint and IMDS both report it.
+func expiresIn(cfg config.Config) int64 {
+	return int64(cfg.TokenTTL().Seconds()) - 1
 }

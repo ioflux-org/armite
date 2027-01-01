@@ -58,8 +58,8 @@ Three rules to know:
   So does an invalid value; every problem in the file is reported at once.
 - The environment variables from the Docker image (`ARMITE_LISTEN_ADDR`,
   `ARMITE_IMDS_ADDR`, `ARMITE_STATE_DIR`, `ARMITE_STATE_KEY`,
-  `ARMITE_LOG_FORMAT`) apply after the file; `ARMITE_HOME` moves the
-  home directory and the data under it.
+  `ARMITE_LOG_FORMAT`, `ARMITE_TOKEN_LIFETIME`) apply after the file;
+  `ARMITE_HOME` moves the home directory and the data under it.
 
 ## Keys
 
@@ -73,6 +73,7 @@ Three rules to know:
 | `blob_host`                                                  | `blob.core.localhost`                                                   | storage accounts are `{name}.blob_host`; must start with `blob.` (see [storage.md](storage.md))                                                   |
 | `graph_host`                                                 | `graph.localhost`                                                       | Microsoft Graph, the directory (az ad …): applications, service principals, users and groups                                                      |
 | `arm_audience`                                               | `https://management.azure.com`                                          | the ARM token audience clients ask for                                                                                                            |
+| `token_lifetime`                                             | `1h`                                                                    | how long a token lasts, from the token endpoint and IMDS alike: `90s`, `1h30m` or a number of seconds; `2s` at least                              |
 | `clients[]`                                                  | one built-in principal                                                  | `id`, `secret`, `object_id`: service principals that can log in                                                                                   |
 | `imds_addr`                                                  | `127.0.0.1:8081`                                                        | the managed identity endpoint                                                                                                                     |
 | `managed_identity`                                           | `client_id` `5555…`, `object_id` `6666…`                                | the principal IMDS issues tokens for; it has no secret                                                                                            |
@@ -107,6 +108,37 @@ role_assignments:
 The first entry keeps Owner, because the list replaces the defaults. If
 you change a principal's `object_id`, update `role_assignments` too: a
 seed naming an unknown principal is refused at boot.
+
+## Short-lived tokens
+
+A token lasts one hour. Code that refreshes its token, or has to cope
+with an expired one, cannot be tested by waiting that long, so shorten
+it:
+
+```yaml
+token_lifetime: 1m # or 90s, 1h30m, or a number of seconds: 60
+```
+
+`ARMITE_TOKEN_LIFETIME=1m` does the same with no file, which is the
+short way in Docker and in CI. The token endpoint and the managed
+identity endpoint both issue tokens of that length, and `expires_in`
+says one second less, as Entra's does: 59.
+
+A client that keeps its token gets this a minute later, from ARM:
+
+```text
+401 ExpiredAuthenticationToken
+The access token expiry UTC time '2026-12-27T13:55:11Z' is earlier than
+the current UTC time '2026-12-27T13:55:12Z'.
+```
+
+Graph, Key Vault and Storage refuse it as well, each with its own 401.
+A client that asks for a new token keeps working. `az` does that by
+itself: its token cache counts a token with less than five minutes
+left as expired, so at `5m` or less every `az` command asks for a new
+one. The JavaScript SDK has the same five-minute rule.
+
+The least is `2s`.
 
 ## Adding a principal
 
